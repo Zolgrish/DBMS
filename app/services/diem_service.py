@@ -26,6 +26,7 @@ class DiemService:
         54006: "Không tìm thấy sinh viên.",
         54007: "Sinh viên đã nghỉ học; không thể nhập điểm.",
         54008: "Chỉ Admin mới có quyền xóa điểm.",
+        54009: "Sinh viên phải có điểm lần 1 dưới 5 hoặc bản ghi lần 1 có điểm NULL mới được nhập lần 2.",
     }
 
     def __init__(self, diem_repository: DiemRepository | None = None) -> None:

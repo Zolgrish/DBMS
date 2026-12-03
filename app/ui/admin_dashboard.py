@@ -17,6 +17,7 @@ from app.ui.lop_management import LopManagementDialog
 from app.ui.monhoc_management import MonhocManagementDialog
 from app.ui.phancong_management import PhanCongManagementDialog
 from app.ui.sinhvien_management import SinhvienManagementDialog
+from app.ui.reporting import ReportingDialog
 
 
 class AdminDashboard(DashboardWindow):
@@ -42,6 +43,7 @@ class AdminDashboard(DashboardWindow):
                 "Phân công giảng dạy",
                 "Quản lý tài khoản",
                 "Nhập điểm",
+                "Báo cáo / In ấn",
                 "Đổi mật khẩu",
                 "Sao lưu / Phục hồi",
             ),
@@ -55,6 +57,13 @@ class AdminDashboard(DashboardWindow):
         self._diem_service = diem_service or DiemService()
 
     def _handle_action(self, action: str) -> None:
+        if action == "Báo cáo / In ấn":
+            dialog = ReportingDialog(parent=self)
+            try:
+                dialog.exec()
+            finally:
+                dialog.deleteLater()
+            return
         if action == "Quản lý lớp":
             dialog = LopManagementDialog(lop_service=self._lop_service, parent=self)
             try:

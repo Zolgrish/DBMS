@@ -97,7 +97,15 @@ class SinhvienRepository:
             )
 
     def delete(self, masv: str) -> None:
-        with session.qldsv_cursor() as cursor:
+        # Same row/key lock order as sp_TaoTaiKhoan; prevents an account being
+        # created between the metadata check and entity deletion.
+        with session.qldsv_transaction() as cursor:
+            cursor.execute("SELECT MASV FROM dbo.Sinhvien WITH (UPDLOCK,HOLDLOCK) WHERE MASV = ?;", masv).fetchall()
+            cursor.execute(
+                "IF EXISTS (SELECT 1 FROM sys.database_principals WHERE name = ?) "
+                "THROW 56001, 'Remove the SQL account before deleting the student.', 1;",
+                masv,
+            )
             cursor.execute("DELETE FROM dbo.Sinhvien WHERE MASV = ?;", masv)
 
     @staticmethod

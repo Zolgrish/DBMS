@@ -258,7 +258,8 @@ BEGIN
         ON d2.MASV = sv.MASV AND d2.MAMH = @MAMH AND d2.LAN = 2
     WHERE sv.MALOP = @MALOP
       AND sv.NGHIHOC = 0
-      AND (d1.MASV IS NULL OR d1.DIEM IS NULL OR d1.DIEM < 5)
+      AND d1.MASV IS NOT NULL
+      AND (d1.DIEM IS NULL OR d1.DIEM < 5)
     ORDER BY sv.MASV;
 END;
 GO
@@ -289,10 +290,13 @@ BEGIN
     IF @DIEM IS NOT NULL AND (@DIEM < 0 OR @DIEM > 10)
         THROW 54005, N'Điểm phải nằm trong khoảng từ 0 đến 10.', 1;
 
+    BEGIN TRY
+    BEGIN TRANSACTION;
+
     DECLARE @MALOP NCHAR(8);
     DECLARE @NGHIHOC BIT;
     SELECT @MALOP = MALOP, @NGHIHOC = NGHIHOC
-    FROM dbo.Sinhvien
+    FROM dbo.Sinhvien WITH (UPDLOCK,HOLDLOCK)
     WHERE MASV = @MASV;
 
     IF @MALOP IS NULL
@@ -344,6 +348,13 @@ BEGIN
             THROW 54004, N'Bạn không được phân công giảng dạy lớp và môn học này.', 1;
     END;
 
+    IF @LAN = 2 AND NOT EXISTS (
+        SELECT 1 FROM dbo.Diem WITH (UPDLOCK,HOLDLOCK)
+        WHERE MASV = @MASV AND MAMH = @MAMH AND LAN = 1
+          AND (DIEM IS NULL OR DIEM < 5)
+    )
+        THROW 54009, N'Sinh vien khong du dieu kien nhap diem lan 2.', 1;
+
     IF EXISTS (SELECT 1 FROM dbo.Diem WHERE MASV = @MASV AND MAMH = @MAMH AND LAN = @LAN)
     BEGIN
         UPDATE dbo.Diem
@@ -355,6 +366,12 @@ BEGIN
         INSERT INTO dbo.Diem (MASV, MAMH, LAN, DIEM)
         VALUES (@MASV, @MAMH, @LAN, @DIEM);
     END;
+    COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
 END;
 GO
 

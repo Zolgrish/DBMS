@@ -33,7 +33,11 @@ Trong PowerShell tại thư mục repository:
 Copy-Item .env.example .env
 ```
 
-Mở `.env` và đổi `MSSQL_SA_PASSWORD` và placeholder `QLDSV_ADMIN_PASSWORD` thành password local đủ mạnh trước lần bootstrap đầu. File `.env` đã nằm trong `.gitignore`, không push password thật lên GitHub.
+Mở `.env`, đổi `MSSQL_SA_PASSWORD` và điền `QLDSV_ADMIN_PASSWORD` thành hai password local đủ mạnh trước lần bootstrap đầu. Mỗi thành viên tự cấu hình trên máy mình. Nếu `.env` cũ chỉ có password `sa`, thêm dòng `QLDSV_ADMIN_PASSWORD="<mật khẩu Admin đủ mạnh của bạn>"`. File `.env` đã nằm trong `.gitignore`, không push password thật lên GitHub.
+
+`sa` phục vụ bootstrap SQL Server; Admin ứng dụng mặc định đăng nhập bằng `GV00000001` và mật khẩu Admin đã cung cấp. Không có mật khẩu Admin dự phòng trong Compose: nếu tạo Login Admin lần đầu mà biến này trống, `db-init` dừng với lỗi `51002`.
+
+Chạy lại `docker compose up -d --build` với volume hiện tại **không reset mật khẩu Admin**, kể cả khi đã đổi mật khẩu trong ứng dụng hoặc giá trị `.env` khác mật khẩu hiện tại. Khi Login đã tồn tại, bootstrap giữ nguyên password và password policy; `QLDSV_ADMIN_PASSWORD` có thể để trống. Nếu xóa volume dữ liệu và dựng mới, Login cũ không còn: lúc đó phải cung cấp lại mật khẩu khởi tạo. Đổi `.env` không phải thao tác đổi mật khẩu SQL Login.
 
 Mặc định SQL Server container được expose ở:
 

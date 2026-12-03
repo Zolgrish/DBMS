@@ -34,7 +34,9 @@ Output: STT, MASV, họ tên, điểm đúng lần thi.
 - Chọn/nhập MASV cho chức năng quản trị.
 - Điểm môn = `MAX` giữa lần 1 và lần 2 nếu có.
 - Tính ĐTB và xếp loại theo ngưỡng đề.
-- Quy tắc tính ĐTB vẫn là open decision: chưa tự chọn trung bình cộng hay trọng số tín chỉ.
+- Quyết định người dùng 2026-12-02: ĐTB theo trọng số tín chỉ; tín chỉ môn = SoTCLT + SoTCTH.
+- Chỉ tính môn có điểm số và tín chỉ > 0; chưa có mẫu số hợp lệ thì hiển thị Chưa có ĐTB. Không coi NULL là 0.
+- Hiển thị ĐTB 2 chữ số thập phân; xếp loại theo giá trị chưa làm tròn.
 
 Ngưỡng xếp loại:
 

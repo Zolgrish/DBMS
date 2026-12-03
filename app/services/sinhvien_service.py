@@ -53,10 +53,7 @@ class SinhvienService:
         nghihoc: bool = False,
         hinh: str | None = None,
     ) -> str | None:
-        """Create a student and auto-create their SQL account (SV-12).
-
-        Returns an optional warning message if auto-account creation failed.
-        """
+        """Create student and SQL account together, or roll both back (SV-12)."""
         require_admin()
         masv = self._validate_masv(masv)
         malop = self._validate_malop(malop)
@@ -84,14 +81,13 @@ class SinhvienService:
                 hinh=hinh,
             )
 
-        self._execute(_op)
+        def _create_atomic() -> None:
+            with session.qldsv_transaction():
+                _op()
+                self._account_service.create_student_account(masv)
 
-        # SV-12: Automatically create login account (username=MASV, default password=123456)
-        try:
-            self._account_service.create_student_account(masv)
-            return None
-        except (AccountServiceError, PermissionError) as error:
-            return f"Đã lưu sinh viên '{masv}', nhưng tạo tài khoản tự động gặp lỗi: {error}"
+        self._execute(_create_atomic)
+        return None
 
     def update(
         self,
@@ -221,10 +217,14 @@ class SinhvienService:
             return operation(*args)
         except SinhvienServiceError:
             raise
+        except AccountServiceError as error:
+            raise SinhvienServiceError(f"Không thể tạo sinh viên và tài khoản: {error}") from None
         except session.SessionRequiredError:
             raise SinhvienServiceError("Phiên SQL không còn hiệu lực. Vui lòng đăng nhập lại.") from None
         except pyodbc.Error as error:
             msg = " ".join(map(str, error.args))
+            if "56001" in msg:
+                raise SinhvienServiceError("Sinh viên còn SQL account. Hãy xóa account trong Quản lý tài khoản trước khi xóa sinh viên.") from None
             if "FK_" in msg or "REFERENCE" in msg.upper():
                 raise SinhvienServiceError("Không thể xóa sinh viên vì còn dữ liệu liên quan (Điểm).") from None
             if "PRIMARY KEY" in msg.upper() or "2627" in msg:

@@ -120,3 +120,20 @@ def qldsv_cursor():
 
 def master_cursor():
     return _borrow_cursor(require_master_connection())
+
+
+@contextmanager
+def qldsv_transaction():
+    """Own one explicit transaction without changing the shared autocommit mode."""
+    with qldsv_cursor() as cursor:
+        cursor.execute("IF @@TRANCOUNT <> 0 THROW 56002, 'Unexpected active transaction.', 1; BEGIN TRANSACTION;")
+        try:
+            yield cursor
+            cursor.execute("IF @@TRANCOUNT <> 1 THROW 56002, 'Transaction ownership changed.', 1; COMMIT TRANSACTION;")
+        except BaseException:
+            try:
+                cursor.execute("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;")
+            except pyodbc.Error:
+                # An uncertain transaction must never leak into another operation.
+                invalidate_session()
+            raise

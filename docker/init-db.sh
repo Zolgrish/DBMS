@@ -126,10 +126,12 @@ run_optional_sql_file "StoredProcedures_Security.sql"
 run_sql_file "StoredProcedures_Lecturer.sql"
 run_sql_file "StoredProcedures_Roles.sql"
 run_sql_file "StoredProcedures_Diem.sql"
+run_sql_file "StoredProcedures_Reporting.sql"
 
 echo "[db-init] Verifying QLDSV objects ..."
 sqlcmd_sa -d QLDSV -Q "SET NOCOUNT ON;
 IF OBJECT_ID(N'dbo.sp_GiangVien_XemHoSo', N'P') IS NULL
+   OR OBJECT_ID(N'dbo.sp_BaoCao', N'P') IS NULL
    OR OBJECT_ID(N'dbo.sp_GiangVien_XemPhanCong', N'P') IS NULL
    OR OBJECT_ID(N'dbo.sp_GiangVien_XemSinhVienLop', N'P') IS NULL
    OR OBJECT_ID(N'dbo.sp_SinhVien_XemHoSoVaLop', N'P') IS NULL

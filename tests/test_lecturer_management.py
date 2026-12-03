@@ -354,7 +354,7 @@ class LecturerUiTests(unittest.TestCase):
         self.assertIs(admin._account_service, account_service)
         labels = [b.text() for b in admin.findChildren(QPushButton) if b.objectName() == "actionButton"]
         self.assertEqual(labels, ["Quản lý lớp", "Quản lý sinh viên", "Quản lý giảng viên", "Quản lý môn học", "Phân công giảng dạy", "Quản lý tài khoản",
-                                  "Nhập điểm", "Đổi mật khẩu", "Sao lưu / Phục hồi"])
+                                  "Nhập điểm", "Báo cáo / In ấn", "Đổi mật khẩu", "Sao lưu / Phục hồi"])
         with patch("app.ui.admin_dashboard.LecturerManagementDialog") as dialog_class:
             admin._handle_action("Quản lý giảng viên")
         dialog_class.assert_called_once_with(lecturer_service=self.service, parent=admin)

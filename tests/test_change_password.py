@@ -423,7 +423,8 @@ class PasswordBootstrapContractTests(unittest.TestCase):
                          "ISNULL(OBJECT_ID(N'dbo.sp_Diem_GetLopChoNhapDiem'),-1),"
                          "ISNULL(OBJECT_ID(N'dbo.sp_Diem_GetMonHocChoNhapDiem'),-1),"
                          "ISNULL(OBJECT_ID(N'dbo.sp_Diem_LayDanhSachNhapDiem'),-1),"
-                         "ISNULL(OBJECT_ID(N'dbo.sp_Diem_LuuDiem'),-1))ANDp.permission_name=N'EXECUTE'ANDp.state='G')")
+                         "ISNULL(OBJECT_ID(N'dbo.sp_Diem_LuuDiem'),-1),"
+                         "ISNULL(OBJECT_ID(N'dbo.sp_BaoCao'),-1))ANDp.permission_name=N'EXECUTE'ANDp.state='G')")
         for token in ("sys.schemas", "sys.objects", "u.name=N'QLDSV_GIANGVIEN'",
                       "IS_ROLEMEMBER(N'QLDSV_GIANGVIEN',u.name)=1", "p.state IN ('G','W') AND NOT"):
             self.assertIn(token, guard)

@@ -190,16 +190,10 @@ class SinhvienServiceTests(_SessionTestCase):
         self.sv_repo.create.assert_called_once()
         self.acc_service.create_student_account.assert_called_once_with("SV00000010")
 
-    def test_create_student_returns_warning_if_auto_account_fails(self) -> None:
+    def test_create_student_raises_if_auto_account_fails(self) -> None:
         self.acc_service.create_student_account.side_effect = AccountServiceError("Login đã tồn tại")
-        warning = self.service.create(
-            masv="SV00000010",
-            ho="Lê Văn",
-            ten="Cường",
-            malop="CNTT01",
-        )
-        self.assertIsNotNone(warning)
-        self.assertIn("Login đã tồn tại", warning)
+        with self.assertRaisesRegex(SinhvienServiceError, "Login đã tồn tại"):
+            self.service.create("SV00000010", "Lê Văn", "Cường", "CNTT01")
 
     def test_validate_ngaysinh_and_required_names(self) -> None:
         future_date = date.today() + timedelta(days=1)

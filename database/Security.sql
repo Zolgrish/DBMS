@@ -195,7 +195,8 @@ BEGIN TRY
                                                 ISNULL(OBJECT_ID(N'dbo.sp_Diem_GetLopChoNhapDiem'),-1),
                                                 ISNULL(OBJECT_ID(N'dbo.sp_Diem_GetMonHocChoNhapDiem'),-1),
                                                 ISNULL(OBJECT_ID(N'dbo.sp_Diem_LayDanhSachNhapDiem'),-1),
-                                                ISNULL(OBJECT_ID(N'dbo.sp_Diem_LuuDiem'),-1))
+                                                ISNULL(OBJECT_ID(N'dbo.sp_Diem_LuuDiem'),-1),
+                                                ISNULL(OBJECT_ID(N'dbo.sp_BaoCao'),-1))
                      AND p.permission_name=N'EXECUTE' AND p.state='G')))
         THROW 51005, 'SEC-05: Lecturer has unexpected ownership/grants. Resolve explicitly before rerunning.', 1;
     -- Only the safe Epic 1.4/1.7 object grants; never broad EXECUTE.

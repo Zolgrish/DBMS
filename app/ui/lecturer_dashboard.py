@@ -6,6 +6,7 @@ from app.services.role_portal_service import RolePortalService
 from app.ui.dashboard_common import DashboardWindow
 from app.ui.diem_management import DiemManagementDialog
 from app.ui.lecturer_portal import LecturerAssignmentsDialog, LecturerProfileDialog
+from app.ui.reporting import ReportingDialog
 
 
 class LecturerDashboard(DashboardWindow):
@@ -18,12 +19,19 @@ class LecturerDashboard(DashboardWindow):
         super().__init__(
             user,
             "Bảng điều khiển giảng viên",
-            ("Hồ sơ cá nhân", "Phân công & Lớp dạy", "Nhập điểm", "Đổi mật khẩu"),
+            ("Hồ sơ cá nhân", "Phân công & Lớp dạy", "Nhập điểm", "Báo cáo / In ấn", "Đổi mật khẩu"),
         )
         self._diem_service = diem_service or DiemService()
         self._portal_service = portal_service or RolePortalService()
 
     def _handle_action(self, action: str) -> None:
+        if action == "Báo cáo / In ấn":
+            dialog = ReportingDialog(parent=self)
+            try:
+                dialog.exec()
+            finally:
+                dialog.deleteLater()
+            return
         if action == "Hồ sơ cá nhân":
             dialog = LecturerProfileDialog(portal_service=self._portal_service, parent=self)
             try:

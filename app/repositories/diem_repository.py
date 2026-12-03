@@ -47,7 +47,7 @@ class DiemRepository:
         ]
 
     def save_grades(self, mamh: str, lan: int, items: list[tuple[str, float | None]]) -> None:
-        with session.qldsv_cursor() as cursor:
+        with session.qldsv_transaction() as cursor:
             for masv, diem in items:
                 cursor.execute(
                     "EXEC dbo.sp_Diem_LuuDiem @MASV=?, @MAMH=?, @LAN=?, @DIEM=?;",

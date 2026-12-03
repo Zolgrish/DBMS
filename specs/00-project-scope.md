@@ -62,7 +62,7 @@ Repository có thêm bảng bổ trợ `dbo.PhanCong` từ `database/CreatePhanC
 ## Open decisions
 
 1. **Vắng thi:** đề có khái niệm vắng nhưng `DIEM` là số. Nếu nhóm chốt `NULL = vắng`, phải áp dụng thống nhất ở schema, nhập điểm và report.
-2. **ĐTB:** đề chưa nói trung bình cộng hay trọng số tín chỉ. Không tự chọn.
+2. **ĐTB đã chốt 2026-12-02:** dùng trọng số SoTCLT + SoTCTH; chi tiết cách tính tại spec 07.
 3. **Xóa SV + account:** phải không để orphan SQL Login/User; cách transaction/compensation cụ thể cần được thiết kế khi triển khai.
 
 ## GiangVien và identity account
