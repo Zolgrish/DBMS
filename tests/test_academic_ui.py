@@ -7,6 +7,8 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox
 
 from app.models.diem import DiemSinhvienRow
@@ -250,3 +252,56 @@ class AcademicUiTests(unittest.TestCase):
         dialog._undo()
         self.assertEqual(dialog.masv_input.text(), "SV00000003")
         self.assertEqual(dialog.save_button.text(), "Thêm")
+
+    def test_student_search_button_shows_all_only_on_click(self):
+        self.lop.find_all.return_value = [Lop("CNTT01", "CNTT 1"), Lop("QTKD01", "QTKD 1")]
+        sv1 = Sinhvien("SV00000001", "Nguyễn", "An", "CNTT01", True, date(2004, 1, 1), "", "", "", False, None)
+        sv2 = Sinhvien("SV00000002", "Trần", "Bình", "QTKD01", False, date(2004, 2, 2), "", "", "", False, None)
+        self.sv.find_all.return_value = [sv1, sv2]
+        self.sv.search_all.return_value = [sv1]
+        self.sv.find_by_lop.return_value = [sv2]
+        self.sv.next_masv.return_value = "SV00000003"
+
+        dialog = SinhvienManagementDialog(self.sv, self.lop)
+        self.addCleanup(dialog.close)
+        # Initially empty
+        self.assertEqual(dialog.sv_table.rowCount(), 0)
+        self.sv.find_all.assert_not_called()
+
+        # Typing keyword searches normally, not all
+        dialog.search_input.setText("An")
+        self.assertEqual(dialog.sv_table.rowCount(), 1)
+        self.sv.search_all.assert_called_with("An")
+        self.sv.find_all.assert_not_called()
+
+        # Clicking magnifying glass shows all students across classes
+        dialog.search_button.click()
+        self.sv.find_all.assert_called_once()
+        self.assertEqual(dialog.sv_table.rowCount(), 2)
+        self.assertEqual(dialog.search_input.text(), "")
+        self.assertEqual(dialog.lop_combo.currentIndex(), -1)
+
+        # Selecting a class returns to normal class filtering
+        dialog.lop_combo.setCurrentIndex(1)
+        self.sv.find_by_lop.assert_called_with("QTKD01", keyword="")
+        self.assertEqual(dialog.sv_table.rowCount(), 1)
+
+    def test_student_date_input_auto_advance_and_padding(self):
+        self.lop.find_all.return_value = [Lop("CNTT01", "CNTT 1")]
+        self.sv.next_masv.return_value = "SV00000003"
+        dialog = SinhvienManagementDialog(self.sv, self.lop)
+        self.addCleanup(dialog.close)
+
+        le = dialog.ngaysinh_input.line_edit
+        le.setFocus()
+        # Type 27 -> auto advances to month; type 1 + '/' -> pads to 01 and advances to year; type 2004
+        QTest.keyClicks(le, "271/2004")
+        self.assertEqual(dialog.ngaysinh_input.text(), "27/01/2004")
+        self.assertEqual(dialog.ngaysinh_input.date_value(), date(2004, 1, 27))
+
+        # Clear and test 1-digit month >= 2 (e.g. 5 -> 05 automatically)
+        dialog.ngaysinh_input.clear()
+        self.assertEqual(dialog.ngaysinh_input.text(), "")
+        QTest.keyClicks(le, "2752004")
+        self.assertEqual(dialog.ngaysinh_input.text(), "27/05/2004")
+        self.assertEqual(dialog.ngaysinh_input.date_value(), date(2004, 5, 27))

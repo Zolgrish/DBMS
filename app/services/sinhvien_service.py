@@ -40,6 +40,11 @@ class SinhvienService:
             if q in sv.masv.lower() or q in sv.ho_ten.lower()
         ]
 
+    def find_all(self) -> list[Sinhvien]:
+        """Return all students across all classes."""
+        require_admin()
+        return self._execute(self._sinhviens.find_all)
+
     def search_all(self, keyword: str) -> list[Sinhvien]:
         """Search students across all classes by MASV or full name."""
         require_admin()

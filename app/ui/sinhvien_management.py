@@ -3,8 +3,10 @@
 from datetime import date, datetime
 
 from PySide6.QtCore import QDate, Qt, Signal
+from PySide6.QtGui import QFocusEvent, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCalendarWidget,
     QCheckBox,
     QComboBox,
@@ -87,8 +89,215 @@ class ProvinceComboBox(QComboBox):
         self.setEditText("")
 
 
+class _DateLineEdit(QLineEdit):
+    """Section-based dd/mm/yyyy QLineEdit with fixed slashes, auto-advance, and zero-padding."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._day = ""
+        self._month = ""
+        self._year = ""
+        self._section = 0
+        self.setPlaceholderText("dd/mm/yyyy")
+        self.setMaxLength(10)
+
+    def clear_date(self) -> None:
+        self._day = ""
+        self._month = ""
+        self._year = ""
+        self._section = 0
+        self._render()
+
+    def set_date_text(self, value: str) -> None:
+        raw = value.strip()
+        if not raw:
+            self.clear_date()
+            return
+        parts = raw.split("/")
+        if len(parts) == 3:
+            d, m, y = ("".join(ch for ch in p if ch.isdigit()) for p in parts)
+            self._day = d[:2]
+            self._month = m[:2]
+            self._year = y[:4]
+            self._section = 2 if len(self._year) < 4 else 2
+            self._render()
+            return
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        self._day = digits[:2]
+        self._month = digits[2:4]
+        self._year = digits[4:8]
+        self._section = 2 if self._month else (1 if self._day else 0)
+        self._render()
+
+    def date_parts(self) -> tuple[str, str, str]:
+        return self._day, self._month, self._year
+
+    def _render(self) -> None:
+        if not (self._day or self._month or self._year):
+            if self.text() != "":
+                super().setText("")
+            return
+        d_disp = self._day if self._day else "dd"
+        m_disp = self._month if self._month else "mm"
+        y_disp = self._year if self._year else "yyyy"
+        rendered = f"{d_disp}/{m_disp}/{y_disp}"
+        if self.text() != rendered:
+            super().setText(rendered)
+
+        s1 = len(d_disp)
+        s2 = s1 + 1 + len(m_disp)
+        if self._section == 0:
+            pos = len(self._day) if self._day else 0
+        elif self._section == 1:
+            pos = s1 + 1 + (len(self._month) if self._month else 0)
+        else:
+            pos = s2 + 1 + (len(self._year) if self._year else 0)
+        self.setCursorPosition(pos)
+
+    def _advance_section(self) -> None:
+        if self._section == 0:
+            if len(self._day) == 1:
+                self._day = f"0{self._day}"
+            self._section = 1
+        elif self._section == 1:
+            if len(self._month) == 1:
+                self._month = f"0{self._month}"
+            self._section = 2
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        key = event.key()
+        text = event.text()
+        mods = event.modifiers()
+
+        if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier):
+            if key == Qt.Key.Key_V and mods == Qt.KeyboardModifier.ControlModifier:
+                clipboard = QApplication.clipboard()
+                if clipboard is not None:
+                    self.set_date_text(clipboard.text())
+                return
+            super().keyPressEvent(event)
+            return
+
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape, Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            super().keyPressEvent(event)
+            return
+
+        if len(text) == 1 and "0" <= text <= "9":
+            if self.hasSelectedText() and len(self.selectedText()) == len(self.text()) and self.text():
+                self._day = ""
+                self._month = ""
+                self._year = ""
+                self._section = 0
+
+            if self._section == 0:
+                if len(self._day) >= 2:
+                    self._day = text
+                else:
+                    self._day += text
+                if len(self._day) == 2:
+                    self._section = 1
+                elif len(self._day) == 1 and int(self._day) >= 4:
+                    self._day = f"0{self._day}"
+                    self._section = 1
+            elif self._section == 1:
+                if len(self._month) >= 2:
+                    self._month = text
+                else:
+                    self._month += text
+                if len(self._month) == 2:
+                    self._section = 2
+                elif len(self._month) == 1 and int(self._month) >= 2:
+                    self._month = f"0{self._month}"
+                    self._section = 2
+            else:
+                if len(self._year) < 4:
+                    self._year += text
+            self._render()
+            return
+
+        if text in ("/", "-", ".", " ") or key == Qt.Key.Key_Right:
+            if self._day or self._month or self._year:
+                self._advance_section()
+                self._render()
+            return
+
+        if key == Qt.Key.Key_Left:
+            if self._day or self._month or self._year:
+                if self._section > 0:
+                    self._section -= 1
+                self._render()
+            return
+
+        if key == Qt.Key.Key_Backspace:
+            if self.hasSelectedText() and len(self.selectedText()) == len(self.text()):
+                self.clear_date()
+                return
+            if self._section == 2:
+                if self._year:
+                    self._year = self._year[:-1]
+                else:
+                    self._section = 1
+            elif self._section == 1:
+                if self._month:
+                    self._month = self._month[:-1]
+                else:
+                    self._section = 0
+            else:
+                if self._day:
+                    self._day = self._day[:-1]
+            self._render()
+            return
+
+        if key == Qt.Key.Key_Delete:
+            if self.hasSelectedText() and len(self.selectedText()) == len(self.text()):
+                self.clear_date()
+                return
+            if self._section == 0:
+                self._day = ""
+            elif self._section == 1:
+                self._month = ""
+            else:
+                self._year = ""
+            self._render()
+            return
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        super().mouseReleaseEvent(event)
+        if self.hasSelectedText():
+            return
+        current = self.text()
+        if not current:
+            self._section = 0
+            return
+        pos = self.cursorPosition()
+        first_slash = current.find("/")
+        second_slash = current.find("/", first_slash + 1)
+        if first_slash < 0 or pos <= first_slash:
+            self._section = 0
+        elif second_slash < 0 or pos <= second_slash:
+            if len(self._day) == 1:
+                self._day = f"0{self._day}"
+            self._section = 1
+        else:
+            if len(self._day) == 1:
+                self._day = f"0{self._day}"
+            if len(self._month) == 1:
+                self._month = f"0{self._month}"
+            self._section = 2
+        self._render()
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        if self._day or self._month or self._year:
+            if len(self._day) == 1:
+                self._day = f"0{self._day}"
+            if len(self._month) == 1:
+                self._month = f"0{self._month}"
+            self._render()
+        super().focusOutEvent(event)
+
+
 class DateInput(QWidget):
-    """Empty-by-default dd/mm/yyyy input with a side calendar picker button."""
+    """Empty-by-default dd/mm/yyyy input with auto-advance, zero-padding, and calendar picker."""
 
     dateChanged = Signal()
 
@@ -98,9 +307,7 @@ class DateInput(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(4)
 
-        self.line_edit = QLineEdit()
-        self.line_edit.setPlaceholderText("dd/mm/yyyy")
-        self.line_edit.setMaxLength(10)
+        self.line_edit = _DateLineEdit()
         self.line_edit.textChanged.connect(lambda _t: self.dateChanged.emit())
         row.addWidget(self.line_edit, 1)
 
@@ -131,20 +338,25 @@ class DateInput(QWidget):
         popup.exec()
 
     def clear(self) -> None:
-        self.line_edit.clear()
+        self.line_edit.clear_date()
 
     def text(self) -> str:
         return self.line_edit.text().strip()
 
     def setDate(self, qdate: QDate) -> None:
-        self.line_edit.setText(qdate.toString("dd/MM/yyyy"))
+        self.line_edit.set_date_text(qdate.toString("dd/MM/yyyy"))
 
     def date_value(self) -> date | None:
-        raw = self.line_edit.text().strip()
-        if not raw:
+        d_str, m_str, y_str = self.line_edit.date_parts()
+        if not (d_str or m_str or y_str):
             return None
+        if not d_str or not m_str or len(y_str) != 4:
+            raise SinhvienServiceError(
+                "Ngày sinh không hợp lệ. Vui lòng nhập đúng định dạng dd/mm/yyyy (VD: 15/01/2004)."
+            )
+        normalized = f"{d_str.zfill(2)}/{m_str.zfill(2)}/{y_str}"
         try:
-            return datetime.strptime(raw, "%d/%m/%Y").date()
+            return datetime.strptime(normalized, "%d/%m/%Y").date()
         except ValueError:
             raise SinhvienServiceError(
                 "Ngày sinh không hợp lệ. Vui lòng nhập đúng định dạng dd/mm/yyyy (VD: 15/01/2004)."
@@ -183,6 +395,7 @@ class SinhvienManagementDialog(WorkspacePage):
         self._lops: list[Lop] = []
         self._students: list[Sinhvien] = []
         self._editing_masv: str | None = None
+        self._show_all_mode = False
 
         self.setWindowTitle("Quản lý Sinh viên")
         self.resize(1120, 720)
@@ -214,16 +427,16 @@ class SinhvienManagementDialog(WorkspacePage):
         self.search_input = QLineEdit()
         self.search_input.setObjectName("svSearchInput")
         self.search_input.setPlaceholderText("Nhập mã SV hoặc họ tên để tìm...")
-        self.search_input.textChanged.connect(self._load_students)
-        self.search_input.returnPressed.connect(self._load_students)
+        self.search_input.textChanged.connect(self._on_search_changed)
+        self.search_input.returnPressed.connect(self._on_search_changed)
         search_bar.addWidget(self.search_input, 1)
 
         self.search_button = QPushButton("🔍")
         self.search_button.setObjectName("svSearchButton")
-        self.search_button.setToolTip("Tìm kiếm sinh viên")
+        self.search_button.setToolTip("Hiển thị toàn bộ sinh viên")
         self.search_button.setFixedSize(36, 34)
         self.search_button.setStyleSheet("QPushButton { min-height: 0px; padding: 0px; }")
-        self.search_button.clicked.connect(self._load_students)
+        self.search_button.clicked.connect(self._show_all_students)
         search_bar.addWidget(self.search_button)
         layout.addLayout(search_bar)
 
@@ -419,6 +632,22 @@ class SinhvienManagementDialog(WorkspacePage):
         self._reset_to_add_mode()
 
     def _on_lop_changed(self) -> None:
+        self._show_all_mode = False
+        self._load_students()
+
+    def _on_search_changed(self) -> None:
+        self._show_all_mode = False
+        self._load_students()
+
+    def _show_all_students(self) -> None:
+        self._show_all_mode = True
+        self.lop_combo.blockSignals(True)
+        self.search_input.blockSignals(True)
+        self.lop_combo.setCurrentIndex(-1)
+        self.lop_combo.setEditText("")
+        self.search_input.clear()
+        self.lop_combo.blockSignals(False)
+        self.search_input.blockSignals(False)
         self._load_students()
 
     def _selected_filter_malop(self) -> str:
@@ -442,14 +671,16 @@ class SinhvienManagementDialog(WorkspacePage):
     def _load_students(self) -> None:
         malop = self._selected_filter_malop()
         keyword = self.search_input.text().strip()
-        if not malop and not keyword:
+        if not self._show_all_mode and not malop and not keyword:
             self._students = []
             self.sv_table.setRowCount(0)
             self.count_label.setText("0 sinh viên")
             return
 
         try:
-            if malop:
+            if self._show_all_mode:
+                self._students = self._service.find_all()
+            elif malop:
                 self._students = self._service.find_by_lop(malop, keyword=keyword)
             else:
                 self._students = self._service.search_all(keyword)
