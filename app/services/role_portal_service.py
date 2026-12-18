@@ -20,7 +20,8 @@ class RolePortalService:
         55003: "Giảng viên không tồn tại.",
         55004: "Lớp không tồn tại.",
         55005: "Môn học không tồn tại.",
-        55006: "Phân công này đã tồn tại.",
+        55006: "Môn học của lớp này đã được phân công cho giảng viên rồi.",
+        55007: "Không tìm thấy phân công cần sửa. Hãy tải lại danh sách.",
         55010: "Chỉ Giảng viên hoặc Admin mới có quyền truy cập.",
         55011: "Bạn không được phân công giảng dạy lớp này.",
         55020: "Chỉ Sinh viên mới có quyền truy cập hồ sơ sinh viên.",
@@ -30,10 +31,11 @@ class RolePortalService:
         self._repo = repository or RolePortalRepository()
 
     # --- Admin: PhanCong ---
-    def find_all_phancong(self) -> list[dict]:
+    def find_all_phancong(self, malop: str | None = None) -> list[dict]:
         require_admin()
         rows = self._execute(self._repo.find_all_phancong)
-        return [
+        filter_lop = malop.strip().upper() if malop else None
+        result = [
             {
                 "magv": str(r[0]).strip(),
                 "hoten_gv": str(r[1]).strip(),
@@ -41,6 +43,23 @@ class RolePortalService:
                 "tenlop": str(r[3]).strip(),
                 "mamh": str(r[4]).strip(),
                 "tenmh": str(r[5]).strip(),
+            }
+            for r in rows
+        ]
+        if filter_lop:
+            return [item for item in result if item["malop"] == filter_lop]
+        return result
+
+    def find_unassigned_phancong(self, malop: str | None = None) -> list[dict]:
+        require_admin()
+        filter_lop = malop.strip().upper() if malop else None
+        rows = self._execute(self._repo.find_unassigned_phancong, filter_lop)
+        return [
+            {
+                "malop": str(r[0]).strip(),
+                "tenlop": str(r[1]).strip(),
+                "mamh": str(r[2]).strip(),
+                "tenmh": str(r[3]).strip(),
             }
             for r in rows
         ]
@@ -53,6 +72,16 @@ class RolePortalService:
         if not magv or not malop or not mamh:
             raise RolePortalServiceError(self.SQL_ERRORS[55002])
         self._execute(self._repo.add_phancong, magv, malop, mamh)
+
+    def update_phancong(self, old_magv: str, new_magv: str, malop: str, mamh: str) -> None:
+        require_admin()
+        old_magv = old_magv.strip().upper()
+        new_magv = new_magv.strip().upper()
+        malop = malop.strip().upper()
+        mamh = mamh.strip().upper()
+        if not old_magv or not new_magv or not malop or not mamh:
+            raise RolePortalServiceError(self.SQL_ERRORS[55002])
+        self._execute(self._repo.update_phancong, old_magv, new_magv, malop, mamh)
 
     def delete_phancong(self, magv: str, malop: str, mamh: str) -> None:
         require_admin()

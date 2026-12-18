@@ -87,11 +87,107 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.Monhoc WHERE MAMH = @MAMH)
         THROW 55005, N'Môn học không tồn tại.', 1;
 
-    IF EXISTS (SELECT 1 FROM dbo.PhanCong WHERE MAGV = @MAGV AND MALOP = @MALOP AND MAMH = @MAMH)
-        THROW 55006, N'Phân công này đã tồn tại.', 1;
+    IF EXISTS (SELECT 1 FROM dbo.PhanCong WHERE MALOP = @MALOP AND MAMH = @MAMH)
+        THROW 55006, N'Môn học của lớp này đã được phân công cho giảng viên rồi.', 1;
 
     INSERT INTO dbo.PhanCong (MAGV, MALOP, MAMH)
     VALUES (@MAGV, @MALOP, @MAMH);
+END;
+GO
+
+
+IF OBJECT_ID(N'dbo.sp_PhanCong_Sua', N'P') IS NOT NULL
+    DROP PROCEDURE dbo.sp_PhanCong_Sua;
+GO
+
+CREATE PROCEDURE dbo.sp_PhanCong_Sua
+(
+    @OLD_MAGV NCHAR(10),
+    @NEW_MAGV NCHAR(10),
+    @MALOP    NCHAR(8),
+    @MAMH     NCHAR(5)
+)
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SET @OLD_MAGV = NULLIF(LTRIM(RTRIM(@OLD_MAGV)), N'');
+    SET @NEW_MAGV = NULLIF(LTRIM(RTRIM(@NEW_MAGV)), N'');
+    SET @MALOP    = NULLIF(LTRIM(RTRIM(@MALOP)), N'');
+    SET @MAMH     = NULLIF(LTRIM(RTRIM(@MAMH)), N'');
+
+    DECLARE @Caller sysname = ORIGINAL_LOGIN();
+    IF NOT EXISTS (
+        SELECT 1
+        FROM sys.database_principals dp
+        JOIN sys.database_role_members rm ON rm.member_principal_id = dp.principal_id
+        JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id
+        WHERE dp.sid = SUSER_SID(@Caller) AND r.name = N'QLDSV_ADMIN'
+    )
+        THROW 55001, N'Chỉ Admin mới có quyền sửa phân công.', 1;
+
+    IF @OLD_MAGV IS NULL OR @NEW_MAGV IS NULL OR @MALOP IS NULL OR @MAMH IS NULL
+        THROW 55002, N'Vui lòng chọn đầy đủ Giảng viên, Lớp và Môn học.', 1;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Giangvien WHERE MAGV = @NEW_MAGV)
+        THROW 55003, N'Giảng viên mới không tồn tại.', 1;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.PhanCong WHERE MAGV = @OLD_MAGV AND MALOP = @MALOP AND MAMH = @MAMH)
+        THROW 55007, N'Không tìm thấy phân công cần sửa.', 1;
+
+    IF @OLD_MAGV = @NEW_MAGV
+        RETURN;
+
+    IF EXISTS (SELECT 1 FROM dbo.PhanCong WHERE MAGV = @NEW_MAGV AND MALOP = @MALOP AND MAMH = @MAMH)
+        THROW 55006, N'Phân công này đã tồn tại.', 1;
+
+    UPDATE dbo.PhanCong
+    SET MAGV = @NEW_MAGV
+    WHERE MAGV = @OLD_MAGV AND MALOP = @MALOP AND MAMH = @MAMH;
+END;
+GO
+
+
+IF OBJECT_ID(N'dbo.sp_PhanCong_GetChuaPhanCong', N'P') IS NOT NULL
+    DROP PROCEDURE dbo.sp_PhanCong_GetChuaPhanCong;
+GO
+
+CREATE PROCEDURE dbo.sp_PhanCong_GetChuaPhanCong
+(
+    @MALOP NCHAR(8) = NULL
+)
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SET @MALOP = NULLIF(LTRIM(RTRIM(@MALOP)), N'');
+
+    DECLARE @Caller sysname = ORIGINAL_LOGIN();
+    IF NOT EXISTS (
+        SELECT 1
+        FROM sys.database_principals dp
+        JOIN sys.database_role_members rm ON rm.member_principal_id = dp.principal_id
+        JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id
+        WHERE dp.sid = SUSER_SID(@Caller) AND r.name = N'QLDSV_ADMIN'
+    )
+        THROW 55001, N'Chỉ Admin mới có quyền xem danh sách chưa phân công.', 1;
+
+    SELECT
+        l.MALOP,
+        l.TENLOP,
+        mh.MAMH,
+        mh.TENMH
+    FROM dbo.Lop l
+    CROSS JOIN dbo.Monhoc mh
+    WHERE (@MALOP IS NULL OR l.MALOP = @MALOP)
+      AND NOT EXISTS (
+          SELECT 1
+          FROM dbo.PhanCong pc
+          WHERE pc.MALOP = l.MALOP AND pc.MAMH = mh.MAMH
+      )
+    ORDER BY l.MALOP, mh.MAMH;
 END;
 GO
 
@@ -423,8 +519,12 @@ GO
 
 GRANT EXECUTE ON OBJECT::dbo.sp_PhanCong_GetAll TO QLDSV_ADMIN;
 DENY EXECUTE ON OBJECT::dbo.sp_PhanCong_GetAll TO QLDSV_GIANGVIEN, QLDSV_SINHVIEN;
+GRANT EXECUTE ON OBJECT::dbo.sp_PhanCong_GetChuaPhanCong TO QLDSV_ADMIN;
+DENY EXECUTE ON OBJECT::dbo.sp_PhanCong_GetChuaPhanCong TO QLDSV_GIANGVIEN, QLDSV_SINHVIEN;
 GRANT EXECUTE ON OBJECT::dbo.sp_PhanCong_Them TO QLDSV_ADMIN;
 DENY EXECUTE ON OBJECT::dbo.sp_PhanCong_Them TO QLDSV_GIANGVIEN, QLDSV_SINHVIEN;
+GRANT EXECUTE ON OBJECT::dbo.sp_PhanCong_Sua TO QLDSV_ADMIN;
+DENY EXECUTE ON OBJECT::dbo.sp_PhanCong_Sua TO QLDSV_GIANGVIEN, QLDSV_SINHVIEN;
 GRANT EXECUTE ON OBJECT::dbo.sp_PhanCong_Xoa TO QLDSV_ADMIN;
 DENY EXECUTE ON OBJECT::dbo.sp_PhanCong_Xoa TO QLDSV_GIANGVIEN, QLDSV_SINHVIEN;
 

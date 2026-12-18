@@ -166,22 +166,24 @@ class ReportingService:
             raise ReportingError('Vui lòng chọn đầy đủ tham số báo cáo.')
         rows = self._fetch(kind, malop, mamh, lan, masv)[0]
         result = Report(TITLES[kind], [], [], subtitle=f'Lớp: {malop} — {class_name} | Ngày in: {date.today():%d/%m/%Y}')
-        score = lambda v: 'NULL' if v is None else f'{v:g}'
+        score = lambda v: 'Vắng' if v is None else f'{v:g}'
         if kind == 'students':
             result.headers = ['STT','Mã SV','Họ tên','Phái','Ngày sinh','Ghi chú']
             result.rows = [[i,str(r[0]).strip(),r[1],'Nam' if r[2] else 'Nữ',r[3].strftime('%d/%m/%Y') if r[3] else '—',r[4] or ''] for i,r in enumerate(rows,1)]
-        elif kind in ('exam','subject'):
+        elif kind == 'exam':
+            result.subtitle += f' | Môn: {mamh} — {subject_name} | Lần thi: {lan} | Ngày thi: {(exam_date or date.today()):%d/%m/%Y}'
+            result.headers = ['STT','Mã SV','Họ tên','Số tờ','Điểm','Chữ ký']
+            result.rows = [[i,str(r[0]).strip(),r[1],'','',''] for i,r in enumerate(rows,1)]
+        elif kind == 'subject':
             result.subtitle += f' | Môn: {mamh} — {subject_name} | Lần thi: {lan}'
-            if kind=='exam':
-                result.subtitle += f' | Ngày thi: {(exam_date or date.today()):%d/%m/%Y}'
-            result.headers = ['STT','Mã SV','Họ tên', 'Chữ ký' if kind=='exam' else 'Điểm']
-            result.rows = [[i,str(r[0]).strip(),r[1],'' if kind=='exam' else score(r[2]) if r[3] else 'Chưa nhập'] for i,r in enumerate(rows,1)]
+            result.headers = ['STT','Mã SV','Họ tên','Điểm']
+            result.rows = [[i,str(r[0]).strip(),r[1],score(r[2]) if r[3] else 'Chưa nhập'] for i,r in enumerate(rows,1)]
         elif kind=='transcript':
             name = rows[0][1] if rows else next((r[2] for r in self.options()[2]
                 if str(r[0]).strip()==malop and str(r[1]).strip()==masv), '')
             result.subtitle += f' | Sinh viên: {masv} — {name}'
-            result.headers = ['STT','Mã môn','Môn học','Tín chỉ','Điểm cao nhất']
-            result.rows = [[i,str(r[2]).strip(),r[3],r[4],score(r[5])] for i,r in enumerate(rows,1)]
+            result.headers = ['STT','Mã môn','Tên môn học','Tín chỉ','Điểm cao nhất','Ghi chú']
+            result.rows = [[i,str(r[2]).strip(),r[3],r[4],score(r[5]),'Vắng thi' if r[5] is None else ''] for i,r in enumerate(rows,1)]
             avg = weighted_average([(r[5],r[4]) for r in rows])
             result.footer = f'ĐTB: {avg:.2f} | Xếp loại: {classification(avg)}' if avg is not None else 'Chưa có ĐTB'
             result.footer += '. ĐTB theo SoTCLT + SoTCTH; chỉ tính môn có điểm số và tín chỉ > 0. Xếp loại theo ĐTB chưa làm tròn.'
@@ -193,7 +195,7 @@ class ReportingService:
                 if r[2] is not None:
                     values[str(r[2]).strip()] = r[5]
             result.headers = ['STT','Mã SV','Họ tên']+[f'{m} — {n}' for m,n in subjects]
-            result.rows = [[i,sv,name]+[score(values[m]) for m,_ in subjects] for i,((sv,name),values) in enumerate(data.items(),1)]
+            result.rows = [[i,sv,name]+['—' if values[m] is None else f'{values[m]:g}' for m,_ in subjects] for i,((sv,name),values) in enumerate(data.items(),1)]
             result.landscape = True
         if kind != 'transcript':
             result.footer = f'Tổng số sinh viên: {len(result.rows)}'

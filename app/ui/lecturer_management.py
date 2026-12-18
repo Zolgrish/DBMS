@@ -1,6 +1,7 @@
 """Admin lecturer entity forms, separate from SQL Account Management."""
 
 from collections.abc import Callable
+import re
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -14,7 +15,13 @@ from app.ui.styles import DIALOG_STYLE
 
 
 class LecturerFormDialog(QDialog):
-    def __init__(self, on_save: Callable, lecturer: Lecturer | None = None, parent=None) -> None:
+    def __init__(
+        self,
+        on_save: Callable,
+        lecturer: Lecturer | None = None,
+        parent=None,
+        default_magv: str = "",
+    ) -> None:
         super().__init__(parent)
         self._on_save = on_save
         self._lecturer = lecturer
@@ -23,7 +30,7 @@ class LecturerFormDialog(QDialog):
         self.setStyleSheet(DIALOG_STYLE)
         layout = QVBoxLayout(self)
         form = QFormLayout()
-        self.magv_input = QLineEdit(lecturer.magv if lecturer else "")
+        self.magv_input = QLineEdit(lecturer.magv if lecturer else default_magv)
         self.magv_input.setObjectName("lecturerMagvInput")
         self.magv_input.setMaxLength(10)
         self.magv_input.textChanged.connect(
@@ -140,12 +147,30 @@ class LecturerManagementDialog(QDialog):
             return None
         return self._lecturers[row]
 
+    def _next_magv(self) -> str:
+        max_number = 0
+        for lecturer in self._lecturers:
+            match = re.fullmatch(r"GV(\d{8})", lecturer.magv.strip().upper())
+            if match:
+                max_number = max(max_number, int(match.group(1)))
+        return f"GV{max_number + 1:08d}"
+
     def _open_form(self, lecturer: Lecturer | None = None) -> None:
         def save(values) -> None:
+            if not (values.get("ho") or "").strip() or not (values.get("ten") or "").strip():
+                raise LecturerServiceError("Họ và Tên giảng viên không được để trống.")
             operation = self._service.update_lecturer if lecturer else self._service.create_lecturer
             operation(**values)
 
-        dialog = LecturerFormDialog(save, lecturer=lecturer, parent=self)
+        if lecturer is None:
+            dialog = LecturerFormDialog(
+                save,
+                lecturer=None,
+                parent=self,
+                default_magv=self._next_magv(),
+            )
+        else:
+            dialog = LecturerFormDialog(save, lecturer=lecturer, parent=self)
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 self._load_lecturers()

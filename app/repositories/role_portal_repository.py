@@ -9,11 +9,28 @@ class RolePortalRepository:
         with session.qldsv_cursor() as cursor:
             return cursor.execute("EXEC dbo.sp_PhanCong_GetAll;").fetchall()
 
+    def find_unassigned_phancong(self, malop: str | None = None) -> list[tuple]:
+        with session.qldsv_cursor() as cursor:
+            return cursor.execute(
+                "EXEC dbo.sp_PhanCong_GetChuaPhanCong @MALOP=?;",
+                malop,
+            ).fetchall()
+
     def add_phancong(self, magv: str, malop: str, mamh: str) -> None:
         with session.qldsv_cursor() as cursor:
             cursor.execute(
                 "EXEC dbo.sp_PhanCong_Them @MAGV=?, @MALOP=?, @MAMH=?;",
                 magv,
+                malop,
+                mamh,
+            )
+
+    def update_phancong(self, old_magv: str, new_magv: str, malop: str, mamh: str) -> None:
+        with session.qldsv_cursor() as cursor:
+            cursor.execute(
+                "EXEC dbo.sp_PhanCong_Sua @OLD_MAGV=?, @NEW_MAGV=?, @MALOP=?, @MAMH=?;",
+                old_magv,
+                new_magv,
                 malop,
                 mamh,
             )
