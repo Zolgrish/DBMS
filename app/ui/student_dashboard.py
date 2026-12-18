@@ -21,17 +21,9 @@ class StudentDashboard(DashboardWindow):
 
     def _handle_action(self, action: str) -> None:
         if action == "Hồ sơ & Lớp học":
-            dialog = StudentProfileDialog(portal_service=self._portal_service, parent=self)
-            try:
-                dialog.exec()
-            finally:
-                dialog.deleteLater()
+            self._open_workspace(action, lambda: StudentProfileDialog(portal_service=self._portal_service, parent=self))
             return
         if action == "Bảng điểm cá nhân":
-            dialog = StudentGradesDialog(portal_service=self._portal_service, parent=self)
-            try:
-                dialog.exec()
-            finally:
-                dialog.deleteLater()
+            self._open_workspace(action, lambda: StudentGradesDialog(portal_service=self._portal_service, parent=self))
             return
         super()._handle_action(action)

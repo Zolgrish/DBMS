@@ -26,31 +26,15 @@ class LecturerDashboard(DashboardWindow):
 
     def _handle_action(self, action: str) -> None:
         if action == "Báo cáo / In ấn":
-            dialog = ReportingDialog(parent=self)
-            try:
-                dialog.exec()
-            finally:
-                dialog.deleteLater()
+            self._open_workspace(action, lambda: ReportingDialog(parent=self))
             return
         if action == "Hồ sơ cá nhân":
-            dialog = LecturerProfileDialog(portal_service=self._portal_service, parent=self)
-            try:
-                dialog.exec()
-            finally:
-                dialog.deleteLater()
+            self._open_workspace(action, lambda: LecturerProfileDialog(portal_service=self._portal_service, parent=self))
             return
         if action == "Phân công & Lớp dạy":
-            dialog = LecturerAssignmentsDialog(portal_service=self._portal_service, parent=self)
-            try:
-                dialog.exec()
-            finally:
-                dialog.deleteLater()
+            self._open_workspace(action, lambda: LecturerAssignmentsDialog(portal_service=self._portal_service, parent=self))
             return
         if action == "Nhập điểm":
-            dialog = DiemManagementDialog(diem_service=self._diem_service, parent=self)
-            try:
-                dialog.exec()
-            finally:
-                dialog.deleteLater()
+            self._open_workspace(action, lambda: DiemManagementDialog(diem_service=self._diem_service, parent=self))
             return
         super()._handle_action(action)

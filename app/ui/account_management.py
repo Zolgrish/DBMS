@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from app.models.user import User
 from app.services.account_service import AccountService, AccountServiceError
-from app.ui.styles import DIALOG_STYLE
+from app.ui.styles import DIALOG_STYLE, FormStack, WorkspacePage, heading, muted, page_layout, panel, style_table, show_feedback
 from app.utils import session
 
 
@@ -39,19 +39,17 @@ class AccountFormDialog(QDialog):
         self.setStyleSheet(DIALOG_STYLE)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(24, 22, 24, 24)
+        layout.setSpacing(14)
 
-        heading = QLabel(title)
-        heading.setObjectName("accountFormHeading")
-        heading.setStyleSheet("font-size: 20px; font-weight: 700; color: #173b63;")
-        description = QLabel("Nhập thông tin để tạo tài khoản mới trong hệ thống")
+        title_label = heading(title)
+        title_label.setObjectName("accountFormHeading")
+        description = muted("Nhập thông tin để tạo tài khoản mới trong hệ thống")
         description.setObjectName("accountFormDescription")
-        description.setStyleSheet("font-size: 12px; color: #65788a;")
 
-        login_section = QLabel("THÔNG TIN ĐĂNG NHẬP")
+        login_section = QLabel("Thông tin đăng nhập")
         login_section.setObjectName("accountLoginSectionHeading")
-        login_section.setStyleSheet("font-size: 14px; font-weight: 700; color: #173b63;")
+        login_section.setProperty("section", True)
         login_form = QFormLayout()
         login_form.setSpacing(10)
         login_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -87,9 +85,9 @@ class AccountFormDialog(QDialog):
         separator.setFrameShape(QFrame.Shape.HLine)
         separator.setFrameShadow(QFrame.Shadow.Sunken)
 
-        account_section = QLabel("THÔNG TIN TÀI KHOẢN")
+        account_section = QLabel("Thông tin tài khoản")
         account_section.setObjectName("accountInfoSectionHeading")
-        account_section.setStyleSheet("font-size: 14px; font-weight: 700; color: #173b63;")
+        account_section.setProperty("section", True)
         account_form = QFormLayout()
         account_form.setSpacing(10)
         account_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -132,20 +130,24 @@ class AccountFormDialog(QDialog):
         buttons.addWidget(cancel_button)
         buttons.addWidget(save_button)
 
-        layout.addWidget(heading)
+        layout.addWidget(title_label)
         layout.addWidget(description)
-        layout.addSpacing(4)
-        layout.addWidget(login_section)
-        layout.addLayout(login_form)
-        layout.addSpacing(4)
-        layout.addWidget(separator)
-        layout.addSpacing(4)
-        layout.addWidget(account_section)
-        layout.addLayout(account_form)
+        card = panel()
+        card.setMaximumWidth(780)
+        fields = QVBoxLayout(card)
+        fields.setContentsMargins(18, 16, 18, 16)
+        fields.setSpacing(12)
+        fields.addWidget(login_section)
+        fields.addLayout(login_form)
+        fields.addWidget(separator)
+        fields.addWidget(account_section)
+        fields.addLayout(account_form)
+        fields.addLayout(buttons)
+        layout.addWidget(card)
         layout.addStretch(1)
-        layout.addLayout(buttons)
         self.role_combo.currentTextChanged.connect(self._update_role_fields)
         self._update_role_fields(self.role_combo.currentText())
+        self.finished.connect(lambda _result: self.password_input.clear())
 
     @staticmethod
     def _uppercase_identifier(editor: QLineEdit, text: str) -> None:
@@ -187,12 +189,12 @@ class AccountFormDialog(QDialog):
         try:
             self._on_save(values)
         except (AccountServiceError, PermissionError) as error:
-            QMessageBox.warning(self, "Không thể lưu tài khoản", str(error))
+            show_feedback(self, "warning", "Không thể lưu tài khoản", str(error))
             return
         self.accept()
 
 
-class AccountManagementDialog(QDialog):
+class AccountManagementDialog(WorkspacePage):
     HEADERS = (
         "Username / Mã",
         "Login name",
@@ -221,9 +223,12 @@ class AccountManagementDialog(QDialog):
         self._load_accounts()
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        heading = QLabel("Danh sách tài khoản")
-        heading.setStyleSheet("font-size: 19px; font-weight: 600; color: #173b63;")
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        self.forms = FormStack(self)
+        root.addWidget(self.forms)
+        layout = page_layout(self.forms.list_page, "Quản lý tài khoản",
+                             "Cấp quyền truy cập SQL Server và quản lý trạng thái tài khoản.")
 
         self.account_table = QTableWidget(0, len(self.HEADERS))
         self.account_table.setObjectName("accountTable")
@@ -241,6 +246,7 @@ class AccountManagementDialog(QDialog):
         self.account_table.horizontalHeader().setDefaultAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
+        style_table(self.account_table, 2)
 
         buttons = QHBoxLayout()
         self.add_button = QPushButton("Thêm tài khoản")
@@ -248,6 +254,7 @@ class AccountManagementDialog(QDialog):
         self.add_button.clicked.connect(self._add_account)
         self.delete_button = QPushButton("Xóa tài khoản")
         self.delete_button.setObjectName("deleteAccountButton")
+        self.delete_button.setProperty("variant", "danger")
         self.delete_button.clicked.connect(self._delete_account)
         self.status_button = QPushButton("Khóa tài khoản")
         self.status_button.setObjectName("toggleAccountStatusButton")
@@ -262,15 +269,14 @@ class AccountManagementDialog(QDialog):
         buttons.addStretch()
         buttons.addWidget(close_button)
 
-        layout.addWidget(heading)
-        layout.addWidget(self.account_table, 1)
         layout.addLayout(buttons)
+        layout.addWidget(self.account_table, 1)
 
     def _load_accounts(self) -> None:
         try:
             self._accounts = self._service.find_all_accounts()
         except (AccountServiceError, PermissionError) as error:
-            QMessageBox.critical(self, "Lỗi tải tài khoản", str(error))
+            show_feedback(self, "critical", "Lỗi tải tài khoản", str(error))
             self._accounts = []
 
         self.account_table.setRowCount(len(self._accounts))
@@ -292,7 +298,7 @@ class AccountManagementDialog(QDialog):
     def _selected_account(self) -> User | None:
         row = self.account_table.currentRow()
         if row < 0 or row >= len(self._accounts):
-            QMessageBox.information(self, "Chọn tài khoản", "Hãy chọn một tài khoản.")
+            show_feedback(self, "information", "Chọn tài khoản", "Hãy chọn một tài khoản.")
             return None
         return self._accounts[row]
 
@@ -312,8 +318,10 @@ class AccountManagementDialog(QDialog):
             self._service.create_account(**values)
 
         dialog = AccountFormDialog("Thêm tài khoản", save, parent=self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self._load_accounts()
+        self.forms.open_form(dialog, self._load_accounts)
+
+    def can_leave(self) -> bool:
+        return self.forms.can_leave()
 
     def _delete_account(self) -> None:
         account = self._selected_account()
@@ -333,7 +341,7 @@ class AccountManagementDialog(QDialog):
         try:
             self._service.delete_account(account.login_name or account.username, account.principal_sid)
         except (AccountServiceError, PermissionError) as error:
-            QMessageBox.warning(self, "Không thể xóa tài khoản", str(error))
+            show_feedback(self, "warning", "Không thể xóa tài khoản", str(error))
             return
         self._load_accounts()
 
@@ -356,6 +364,6 @@ class AccountManagementDialog(QDialog):
         try:
             self._service.set_account_active(login_name, target_active, account.principal_sid)
         except (AccountServiceError, PermissionError) as error:
-            QMessageBox.warning(self, "Không thể thay đổi trạng thái tài khoản", str(error))
+            show_feedback(self, "warning", "Không thể thay đổi trạng thái tài khoản", str(error))
             return
         self._load_accounts()

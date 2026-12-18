@@ -10,7 +10,6 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pyodbc
-from PySide6.QtCore import QTimer
 from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QMessageBox, QPushButton
 
@@ -261,19 +260,14 @@ class PasswordUITests(SessionTests):
             with self.subTest(role=user.role):
                 session.set_current_user(user)
                 dashboard = dashboard_type(user)
-                inspections = []
-
-                def inspect_dialog():
-                    dialogs = [w for w in QApplication.topLevelWidgets()
-                               if isinstance(w, ChangePasswordDialog) and w.isVisible()]
-                    for dialog in dialogs:
-                        inspections.append((dialog.parent() is dashboard, len(dialog.findChildren(QLineEdit))))
-                        dialog.reject()
-
-                QTimer.singleShot(0, inspect_dialog)
                 next(button for button in dashboard.findChildren(QPushButton)
                      if button.text() == "Đổi mật khẩu").click()
-                self.assertEqual(inspections, [(True, 3)])
+                page = dashboard.workspace.currentWidget()
+                self.assertIsInstance(page, ChangePasswordDialog)
+                self.assertFalse(page.isWindow())
+                self.assertEqual(len(page.findChildren(QLineEdit)), 3)
+                page.reject()
+                self.assertIs(dashboard.workspace.currentWidget(), dashboard.overview)
                 dashboard.close()
 
     def test_three_masked_inputs_with_128_limit(self):

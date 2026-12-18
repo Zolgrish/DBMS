@@ -200,16 +200,14 @@ class Epic14PermissionsTests(unittest.TestCase):
         self.assertIn("Quản lý tài khoản", buttons)
         self.assertIn("Quản lý giảng viên", buttons)
 
-        with patch("app.ui.admin_dashboard.AccountManagementDialog") as dialog_class:
-            next(
-                button
-                for button in dashboard.findChildren(QPushButton)
-                if button.text() == "Quản lý tài khoản"
-            ).click()
-            dialog_class.assert_called_once_with(account_service=self.service, parent=dashboard)
-            dialog_class.return_value.exec.assert_called_once()
-
-        dialog = AccountManagementDialog(self.service, parent=dashboard)
+        next(
+            button
+            for button in dashboard.findChildren(QPushButton)
+            if button.text() == "Quản lý tài khoản"
+        ).click()
+        dialog = dashboard.workspace.currentWidget()
+        self.assertIsInstance(dialog, AccountManagementDialog)
+        self.assertFalse(dialog.isWindow())
         self.assertEqual(dialog.account_table.rowCount(), 2)
         student_row = next(
             row

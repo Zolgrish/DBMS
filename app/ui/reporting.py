@@ -2,8 +2,8 @@
 from PySide6.QtCore import QDate
 from PySide6.QtGui import QPageLayout, QPageSize, QTextDocument
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
-from PySide6.QtWidgets import (QComboBox, QDateEdit, QDialog, QFormLayout, QHBoxLayout,
-    QMessageBox, QPushButton, QTextBrowser, QVBoxLayout, QFileDialog)
+from PySide6.QtWidgets import (QComboBox, QDateEdit, QDialog, QGridLayout, QHBoxLayout,
+    QLabel, QPushButton, QTextBrowser, QFileDialog)
 from app.services.reporting_service import (
     ReportingService,
     ReportingError,
@@ -11,19 +11,10 @@ from app.services.reporting_service import (
     export_report_xlsx,
     render_report,
 )
-from app.ui.styles import DIALOG_STYLE
+from app.ui.styles import DIALOG_STYLE, page_layout, panel, show_feedback
 
 
-REPORTING_STYLE = DIALOG_STYLE + """
-    QDateEdit {
-        color: #19324d; background: #ffffff; border: 1px solid #aebfd2;
-        border-radius: 7px; min-height: 34px; padding: 3px 9px; font-size: 14px;
-    }
-    QDateEdit:focus { border: 2px solid #1769aa; }
-    QComboBox:disabled, QDateEdit:disabled {
-        color: #718096; background: #dfe5ec; border-color: #c2ccd7;
-    }
-"""
+REPORTING_STYLE = DIALOG_STYLE
 
 
 class ReportingDialog(QDialog):
@@ -34,8 +25,10 @@ class ReportingDialog(QDialog):
         self.setWindowTitle('Báo cáo / In ấn')
         self.resize(1000, 740)
         self.setStyleSheet(REPORTING_STYLE)
-        layout = QVBoxLayout(self)
-        form = QFormLayout()
+        layout = page_layout(self, "Báo cáo / In ấn", "Chọn loại báo cáo và tham số để xem trước, in hoặc xuất file.")
+        filters = panel()
+        form = QGridLayout(filters)
+        form.setContentsMargins(16, 12, 16, 12)
         self.kind, self.classes, self.subjects, self.students, self.attempt = [QComboBox() for _ in range(5)]
         for kind, title in TITLES.items():
             self.kind.addItem(title, kind)
@@ -44,26 +37,31 @@ class ReportingDialog(QDialog):
         self.exam_date = QDateEdit(QDate.currentDate())
         self.exam_date.setCalendarPopup(True)
         self.exam_date.setDisplayFormat('dd/MM/yyyy')
-        for name, control in [('Loại báo cáo',self.kind),('Lớp',self.classes),('Môn học',self.subjects),
-                              ('Lần thi',self.attempt),('Sinh viên',self.students),('Ngày thi',self.exam_date)]:
+        for index, (name, control) in enumerate([('Loại báo cáo',self.kind),('Lớp',self.classes),('Môn học',self.subjects),
+                              ('Lần thi',self.attempt),('Sinh viên',self.students),('Ngày thi',self.exam_date)]):
             control.setAccessibleName(name)
-            form.addRow(name+':', control)
-        layout.addLayout(form)
+            row, col = divmod(index, 3)
+            form.addWidget(QLabel(name), row * 2, col)
+            form.addWidget(control, row * 2 + 1, col)
+            form.setColumnStretch(col, 1)
+        layout.addWidget(filters)
         buttons = QHBoxLayout()
         self.generate = QPushButton('Tạo báo cáo')
+        self.generate.setProperty("variant", "primary")
         self.print_button = QPushButton('Xem trước / In')
         self.pdf_button = QPushButton('Xuất PDF')
         self.excel_button = QPushButton('Xuất Excel')
         self.excel_button.setObjectName('exportExcelButton')
         close = QPushButton('Đóng')
-        for button in (self.generate,self.print_button,self.pdf_button,self.excel_button,close):
+        for button in (self.generate,self.print_button,self.pdf_button,self.excel_button):
             buttons.addWidget(button)
+        buttons.addStretch()
+        buttons.addWidget(close)
         layout.addLayout(buttons)
         self.preview = QTextBrowser()
         self.preview.setAccessibleName('Nội dung báo cáo')
         self.preview.setOpenExternalLinks(False)
-        self.preview.setStyleSheet('background:white;color:#18283d;')
-        layout.addWidget(self.preview)
+        layout.addWidget(self.preview, 1)
         self.generate.clicked.connect(self.build)
         self.print_button.clicked.connect(self.print_preview)
         self.pdf_button.clicked.connect(self.export_pdf)
@@ -78,7 +76,7 @@ class ReportingDialog(QDialog):
             self.options = self.service.options()
         except (ReportingError, PermissionError) as error:
             self.options = [[],[],[]]
-            QMessageBox.warning(self,'Không tải được báo cáo',str(error))
+            show_feedback(self, "warning",'Không tải được báo cáo',str(error))
         for code, name in self.options[0]:
             self.classes.addItem(f'{str(code).strip()} — {name}', str(code).strip())
         self.class_changed()
@@ -126,7 +124,7 @@ class ReportingDialog(QDialog):
                 self.attempt.currentData(), self.students.currentData(), self.exam_date.date().toPython(),
                 self.selected_name(self.classes),self.selected_name(self.subjects))
         except (ReportingError, PermissionError) as error:
-            QMessageBox.warning(self,'Không tạo được báo cáo',str(error))
+            show_feedback(self, "warning",'Không tạo được báo cáo',str(error))
             return
         self.report = report
         self.preview.setHtml(render_report(report))
@@ -145,7 +143,7 @@ class ReportingDialog(QDialog):
         document.setHtml(render_report(self.report))
         document.print_(printer)
         if printer.printerState() == QPrinter.PrinterState.Error:
-            QMessageBox.warning(self,'Không in được báo cáo','Kiểm tra máy in hoặc quyền ghi file PDF rồi thử lại.')
+            show_feedback(self, "warning",'Không in được báo cáo','Kiểm tra máy in hoặc quyền ghi file PDF rồi thử lại.')
 
     def print_preview(self):
         if self.report is None:
@@ -179,10 +177,10 @@ class ReportingDialog(QDialog):
         try:
             export_report_xlsx(self.report, path)
         except (OSError, ValueError) as error:
-            QMessageBox.warning(
-                self,
+            show_feedback(
+                self, "warning",
                 'Không xuất được Excel',
                 f'Không thể ghi file Excel. Kiểm tra đường dẫn/quyền ghi rồi thử lại.\n\n{error}',
             )
             return
-        QMessageBox.information(self, 'Xuất Excel thành công', f'Đã lưu báo cáo Excel tại:\n{path}')
+        show_feedback(self, "information", 'Xuất Excel thành công', f'Đã lưu báo cáo Excel tại:\n{path}')

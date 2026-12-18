@@ -3,27 +3,24 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
 )
 
 from app.models.monhoc import Monhoc
 from app.services.monhoc_service import MonhocService, MonhocServiceError
-from app.ui.styles import DIALOG_STYLE
+from app.ui.styles import DIALOG_STYLE, WorkspacePage, confirm_discard, page_layout, style_table, show_feedback
 
 
-class MonhocManagementDialog(QDialog):
-    HEADERS = ("Mã môn học", "Tên môn học", "Số TC Lý thuyết", "Số TC Thực hành")
+class MonhocManagementDialog(WorkspacePage):
+    HEADERS = ("Mã môn", "Tên môn học", "TC LT", "TC TH")
 
     def __init__(self, monhoc_service: MonhocService | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -36,18 +33,21 @@ class MonhocManagementDialog(QDialog):
         self.resize(800, 520)
         self.setStyleSheet(DIALOG_STYLE)
 
-        layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Danh sách môn học"))
+        layout = page_layout(self, "Quản lý môn học", "Quản lý danh mục môn học và số tín chỉ.")
+        body = QHBoxLayout()
 
         self.monhoc_table = QTableWidget(0, len(self.HEADERS))
         self.monhoc_table.setObjectName("monhocTable")
         self.monhoc_table.setHorizontalHeaderLabels(self.HEADERS)
+        self.monhoc_table.horizontalHeaderItem(2).setToolTip("Số tín chỉ lý thuyết")
+        self.monhoc_table.horizontalHeaderItem(3).setToolTip("Số tín chỉ thực hành")
         self.monhoc_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.monhoc_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.monhoc_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.monhoc_table.horizontalHeader().setStretchLastSection(True)
         self.monhoc_table.itemSelectionChanged.connect(self._on_selection_changed)
-        layout.addWidget(self.monhoc_table)
+        style_table(self.monhoc_table)
+        body.addWidget(self.monhoc_table, 3)
 
         form_group = QGroupBox("Thông tin môn học")
         form_layout = QFormLayout(form_group)
@@ -78,14 +78,19 @@ class MonhocManagementDialog(QDialog):
         form_layout.addRow("Tên môn học (*)", self.tenmh_input)
         form_layout.addRow("Số tín chỉ lý thuyết", self.sotclt_spin)
         form_layout.addRow("Số tín chỉ thực hành", self.sotcth_spin)
-        layout.addWidget(form_group)
+        form_layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        form_group.setMaximumWidth(360)
+        body.addWidget(form_group, 2, Qt.AlignmentFlag.AlignTop)
 
         buttons = QHBoxLayout()
-        self.add_button = QPushButton("Thêm")
+        self.add_button = QPushButton("Thêm môn học")
+        self.add_button.setProperty("variant", "primary")
         self.delete_button = QPushButton("Xóa")
-        self.save_button = QPushButton("Ghi")
+        self.delete_button.setProperty("variant", "danger")
+        self.save_button = QPushButton("Lưu thay đổi")
+        self.save_button.setProperty("variant", "primary")
         self.undo_button = QPushButton("Phục hồi")
-        self.close_button = QPushButton("Thoát")
+        self.close_button = QPushButton("Đóng")
 
         self.add_button.setObjectName("addMonhocButton")
         self.delete_button.setObjectName("deleteMonhocButton")
@@ -97,10 +102,17 @@ class MonhocManagementDialog(QDialog):
         self.delete_button.clicked.connect(self._delete_selected)
         self.save_button.clicked.connect(self._save)
         self.undo_button.clicked.connect(self._undo)
-        self.close_button.clicked.connect(self.accept)
+        self.close_button.clicked.connect(lambda: self.accept() if self.can_leave() else None)
 
-        for btn in (self.add_button, self.delete_button, self.save_button, self.undo_button):
-            buttons.addWidget(btn)
+        toolbar = QHBoxLayout()
+        toolbar.addStretch()
+        toolbar.addWidget(self.add_button)
+        layout.addLayout(toolbar)
+        layout.addLayout(body, 1)
+        edit_buttons = QHBoxLayout()
+        for btn in (self.delete_button, self.save_button, self.undo_button):
+            edit_buttons.addWidget(btn)
+        form_layout.addRow(edit_buttons)
         buttons.addStretch()
         buttons.addWidget(self.close_button)
         layout.addLayout(buttons)
@@ -119,7 +131,7 @@ class MonhocManagementDialog(QDialog):
         try:
             self._monhocs = self._service.find_all()
         except (MonhocServiceError, PermissionError) as error:
-            QMessageBox.critical(self, "Lỗi tải danh sách môn học", str(error))
+            show_feedback(self, "critical", "Lỗi tải danh sách môn học", str(error))
             self._monhocs = []
 
         self.monhoc_table.blockSignals(True)
@@ -192,6 +204,9 @@ class MonhocManagementDialog(QDialog):
             or self.sotcth_spin.value() != current_mh.sotcth
         )
 
+    def can_leave(self) -> bool:
+        return not self._is_dirty() or confirm_discard(self)
+
     def _update_button_states(self) -> None:
         has_selection = self._current_mamh is not None
         dirty = self._is_dirty()
@@ -237,15 +252,15 @@ class MonhocManagementDialog(QDialog):
         try:
             if self._is_adding:
                 self._service.create(mamh, tenmh, sotclt, sotcth)
-                QMessageBox.information(self, "Thành công", f"Đã thêm môn học '{mamh}'.")
+                show_feedback(self, "information", "Thành công", f"Đã thêm môn học '{mamh}'.")
             else:
                 if not self._current_mamh:
                     return
                 self._service.update(self._current_mamh, tenmh, sotclt, sotcth)
-                QMessageBox.information(self, "Thành công", f"Đã cập nhật môn học '{self._current_mamh}'.")
+                show_feedback(self, "information", "Thành công", f"Đã cập nhật môn học '{self._current_mamh}'.")
                 mamh = self._current_mamh
         except (MonhocServiceError, PermissionError) as error:
-            QMessageBox.warning(self, "Không thể lưu môn học", str(error))
+            show_feedback(self, "warning", "Không thể lưu môn học", str(error))
             return
         self._load_monhocs(select_mamh=mamh)
 
@@ -266,9 +281,9 @@ class MonhocManagementDialog(QDialog):
             return
         try:
             self._service.delete(mh.mamh)
-            QMessageBox.information(self, "Thành công", f"Đã xóa môn học '{mh.mamh}'.")
+            show_feedback(self, "information", "Thành công", f"Đã xóa môn học '{mh.mamh}'.")
         except (MonhocServiceError, PermissionError) as error:
-            QMessageBox.warning(self, "Không thể xóa môn học", str(error))
+            show_feedback(self, "warning", "Không thể xóa môn học", str(error))
             return
         self._load_monhocs()
 

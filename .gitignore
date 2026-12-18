@@ -14,3 +14,4 @@ tests/*
 !tests/test_person2_modules.py
 !tests/test_person2_integrity.py
 !tests/test_reporting.py
+!tests/test_academic_ui.py

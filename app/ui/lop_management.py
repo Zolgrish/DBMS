@@ -3,25 +3,22 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
 )
 
 from app.models.lop import Lop
 from app.services.lop_service import LopService, LopServiceError
-from app.ui.styles import DIALOG_STYLE
+from app.ui.styles import DIALOG_STYLE, WorkspacePage, confirm_discard, page_layout, style_table, show_feedback
 
 
-class LopManagementDialog(QDialog):
+class LopManagementDialog(WorkspacePage):
     HEADERS = ("Mã lớp", "Tên lớp")
 
     def __init__(self, lop_service: LopService | None = None, parent=None) -> None:
@@ -35,8 +32,8 @@ class LopManagementDialog(QDialog):
         self.resize(760, 500)
         self.setStyleSheet(DIALOG_STYLE)
 
-        layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Danh sách lớp học"))
+        layout = page_layout(self, "Quản lý lớp", "Quản lý danh mục lớp học và thông tin lớp.")
+        body = QHBoxLayout()
 
         self.lop_table = QTableWidget(0, len(self.HEADERS))
         self.lop_table.setObjectName("lopTable")
@@ -46,7 +43,8 @@ class LopManagementDialog(QDialog):
         self.lop_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.lop_table.horizontalHeader().setStretchLastSection(True)
         self.lop_table.itemSelectionChanged.connect(self._on_selection_changed)
-        layout.addWidget(self.lop_table)
+        style_table(self.lop_table)
+        body.addWidget(self.lop_table, 3)
 
         form_group = QGroupBox("Thông tin lớp")
         form_layout = QFormLayout(form_group)
@@ -64,14 +62,19 @@ class LopManagementDialog(QDialog):
 
         form_layout.addRow("Mã lớp (*)", self.malop_input)
         form_layout.addRow("Tên lớp (*)", self.tenlop_input)
-        layout.addWidget(form_group)
+        form_layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        form_group.setMaximumWidth(360)
+        body.addWidget(form_group, 2, Qt.AlignmentFlag.AlignTop)
 
         buttons = QHBoxLayout()
-        self.add_button = QPushButton("Thêm")
+        self.add_button = QPushButton("Thêm lớp")
+        self.add_button.setProperty("variant", "primary")
         self.delete_button = QPushButton("Xóa")
-        self.save_button = QPushButton("Ghi")
+        self.delete_button.setProperty("variant", "danger")
+        self.save_button = QPushButton("Lưu thay đổi")
+        self.save_button.setProperty("variant", "primary")
         self.undo_button = QPushButton("Phục hồi")
-        self.close_button = QPushButton("Thoát")
+        self.close_button = QPushButton("Đóng")
 
         self.add_button.setObjectName("addLopButton")
         self.delete_button.setObjectName("deleteLopButton")
@@ -83,10 +86,17 @@ class LopManagementDialog(QDialog):
         self.delete_button.clicked.connect(self._delete_selected)
         self.save_button.clicked.connect(self._save)
         self.undo_button.clicked.connect(self._undo)
-        self.close_button.clicked.connect(self.accept)
+        self.close_button.clicked.connect(lambda: self.accept() if self.can_leave() else None)
 
-        for btn in (self.add_button, self.delete_button, self.save_button, self.undo_button):
-            buttons.addWidget(btn)
+        toolbar = QHBoxLayout()
+        toolbar.addStretch()
+        toolbar.addWidget(self.add_button)
+        layout.addLayout(toolbar)
+        layout.addLayout(body, 1)
+        edit_buttons = QHBoxLayout()
+        for btn in (self.delete_button, self.save_button, self.undo_button):
+            edit_buttons.addWidget(btn)
+        form_layout.addRow(edit_buttons)
         buttons.addStretch()
         buttons.addWidget(self.close_button)
         layout.addLayout(buttons)
@@ -105,7 +115,7 @@ class LopManagementDialog(QDialog):
         try:
             self._lops = self._service.find_all()
         except (LopServiceError, PermissionError) as error:
-            QMessageBox.critical(self, "Lỗi tải danh sách lớp", str(error))
+            show_feedback(self, "critical", "Lỗi tải danh sách lớp", str(error))
             self._lops = []
 
         self.lop_table.blockSignals(True)
@@ -164,6 +174,9 @@ class LopManagementDialog(QDialog):
             return False
         return self.tenlop_input.text().strip() != current_lop.tenlop
 
+    def can_leave(self) -> bool:
+        return not self._is_dirty() or confirm_discard(self)
+
     def _update_button_states(self) -> None:
         has_selection = self._current_malop is not None
         dirty = self._is_dirty()
@@ -203,15 +216,15 @@ class LopManagementDialog(QDialog):
         try:
             if self._is_adding:
                 self._service.create(malop, tenlop)
-                QMessageBox.information(self, "Thành công", f"Đã thêm lớp '{malop}'.")
+                show_feedback(self, "information", "Thành công", f"Đã thêm lớp '{malop}'.")
             else:
                 if not self._current_malop:
                     return
                 self._service.update(self._current_malop, tenlop)
-                QMessageBox.information(self, "Thành công", f"Đã cập nhật lớp '{self._current_malop}'.")
+                show_feedback(self, "information", "Thành công", f"Đã cập nhật lớp '{self._current_malop}'.")
                 malop = self._current_malop
         except (LopServiceError, PermissionError) as error:
-            QMessageBox.warning(self, "Không thể lưu lớp", str(error))
+            show_feedback(self, "warning", "Không thể lưu lớp", str(error))
             return
         self._load_lops(select_malop=malop)
 
@@ -232,9 +245,9 @@ class LopManagementDialog(QDialog):
             return
         try:
             self._service.delete(lop.malop)
-            QMessageBox.information(self, "Thành công", f"Đã xóa lớp '{lop.malop}'.")
+            show_feedback(self, "information", "Thành công", f"Đã xóa lớp '{lop.malop}'.")
         except (LopServiceError, PermissionError) as error:
-            QMessageBox.warning(self, "Không thể xóa lớp", str(error))
+            show_feedback(self, "warning", "Không thể xóa lớp", str(error))
             return
         self._load_lops()
 

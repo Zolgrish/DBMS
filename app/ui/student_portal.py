@@ -10,15 +10,13 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
 )
 
 from app.services.role_portal_service import RolePortalService, RolePortalServiceError
-from app.ui.styles import DIALOG_STYLE
+from app.ui.styles import DIALOG_STYLE, page_layout, style_table, show_feedback
 
 
 class StudentProfileDialog(QDialog):
@@ -32,14 +30,16 @@ class StudentProfileDialog(QDialog):
         self.resize(720, 560)
         self.setStyleSheet(DIALOG_STYLE)
 
-        layout = QVBoxLayout(self)
+        layout = page_layout(self, "Hồ sơ & Lớp học", "Thông tin cá nhân và môn học của lớp hiện tại.")
 
         group = QGroupBox("Thông tin sinh viên & Lớp")
         form = QFormLayout(group)
+        form.setContentsMargins(18, 16, 18, 16)
+        form.setVerticalSpacing(7)
         try:
             profile = self._service.get_student_profile_and_class()
         except (RolePortalServiceError, PermissionError) as error:
-            QMessageBox.critical(self, "Lỗi tải hồ sơ", str(error))
+            show_feedback(self, "critical", "Lỗi tải hồ sơ", str(error))
             profile = None
 
         if profile:
@@ -61,13 +61,16 @@ class StudentProfileDialog(QDialog):
             form.addRow(QLabel("Không tìm thấy thông tin sinh viên."))
         layout.addWidget(group)
 
-        layout.addWidget(QLabel("Danh sách môn học:"))
+        subjects_title = QLabel("Danh sách môn học")
+        subjects_title.setProperty("section", True)
+        layout.addWidget(subjects_title)
         self.mh_table = QTableWidget(0, len(self.MH_HEADERS))
         self.mh_table.setObjectName("svMonhocTable")
         self.mh_table.setHorizontalHeaderLabels(self.MH_HEADERS)
         self.mh_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.mh_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.mh_table.horizontalHeader().setStretchLastSection(True)
+        style_table(self.mh_table, 1)
         layout.addWidget(self.mh_table)
 
         try:
@@ -102,8 +105,7 @@ class StudentGradesDialog(QDialog):
         self.resize(680, 440)
         self.setStyleSheet(DIALOG_STYLE)
 
-        layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Kết quả điểm thi các môn của bạn:"))
+        layout = page_layout(self, "Bảng điểm cá nhân", "Kết quả điểm thi theo môn học và lần thi của bạn.")
 
         self.table = QTableWidget(0, len(self.HEADERS))
         self.table.setObjectName("svOwnGradesTable")
@@ -111,12 +113,13 @@ class StudentGradesDialog(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setStretchLastSection(True)
+        style_table(self.table, 1)
         layout.addWidget(self.table)
 
         try:
             grades = self._service.get_student_own_grades()
         except (RolePortalServiceError, PermissionError) as error:
-            QMessageBox.warning(self, "Lỗi tải điểm", str(error))
+            show_feedback(self, "warning", "Lỗi tải điểm", str(error))
             grades = []
 
         self.table.setRowCount(len(grades))

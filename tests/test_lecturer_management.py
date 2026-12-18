@@ -239,7 +239,8 @@ class LecturerUiTests(unittest.TestCase):
         self.assertEqual({v.objectName() for v in form.findChildren(QLineEdit)},
                          {"lecturerMagvInput", "lecturerHoInput", "lecturerTenInput"})
         self.assertEqual([v.objectName() for v in form.findChildren(QComboBox)], ["lecturerPhaiCombo"])
-        self.assertEqual([v.text() for v in form.findChildren(QLabel)], ["MAGV", "Họ", "Tên", "Phái"])
+        self.assertEqual([v.text() for v in form.findChildren(QLabel) if v.buddy() is not None],
+                         ["MAGV", "Họ", "Tên", "Phái"])
         self.assertFalse(form.magv_input.isReadOnly())
         form.magv_input.setText("gv00000004")
         self.assertEqual(form.magv_input.text(), "GV00000004")
@@ -280,12 +281,15 @@ class LecturerUiTests(unittest.TestCase):
         dialog = self.dialog()
         added = Lecturer("GV00000006", "Lê", "Hoa", False)
         self.service.find_all_lecturers.return_value = [LECTURER, added]
-        with patch("app.ui.lecturer_management.LecturerFormDialog") as form_class:
-            def save():
-                form_class.call_args.args[0](dict(magv=added.magv, ho=added.ho, ten=added.ten, phai=added.phai))
-                return QDialog.DialogCode.Accepted
-            form_class.return_value.exec.side_effect = save
-            dialog.add_button.click()
+        dialog.add_button.click()
+        form = dialog.forms.form
+        self.assertIsInstance(form, LecturerFormDialog)
+        self.assertFalse(form.isWindow())
+        form.magv_input.setText(added.magv)
+        form.ho_input.setText(added.ho)
+        form.ten_input.setText(added.ten)
+        form.phai_combo.setCurrentIndex(1)
+        form._save()
         self.service.create_lecturer.assert_called_once_with(magv=added.magv, ho=added.ho, ten=added.ten, phai=False)
         self.assertEqual(self.service.find_all_lecturers.call_count, 2)
         self.assertEqual(dialog.lecturer_table.item(1, 0).text(), added.magv)
@@ -294,13 +298,14 @@ class LecturerUiTests(unittest.TestCase):
         dialog = self.dialog()
         dialog.lecturer_table.selectRow(0)
         self.service.find_all_lecturers.return_value = [Lecturer(LECTURER.magv, "Lê", "Bình", False)]
-        with patch("app.ui.lecturer_management.LecturerFormDialog") as form_class:
-            def save():
-                self.assertEqual(form_class.call_args.kwargs["lecturer"], LECTURER)
-                form_class.call_args.args[0](dict(magv=LECTURER.magv, ho="Lê", ten="Bình", phai=False))
-                return QDialog.DialogCode.Accepted
-            form_class.return_value.exec.side_effect = save
-            dialog.edit_button.click()
+        dialog.edit_button.click()
+        form = dialog.forms.form
+        self.assertEqual(form.magv_input.text(), LECTURER.magv)
+        self.assertTrue(form.magv_input.isReadOnly())
+        form.ho_input.setText("Lê")
+        form.ten_input.setText("Bình")
+        form.phai_combo.setCurrentIndex(1)
+        form._save()
         self.service.update_lecturer.assert_called_once_with(magv=LECTURER.magv, ho="Lê", ten="Bình", phai=False)
         self.assertEqual(self.service.find_all_lecturers.call_count, 2)
         self.assertEqual(dialog.lecturer_table.item(0, 2).text(), "Bình")
@@ -353,13 +358,13 @@ class LecturerUiTests(unittest.TestCase):
         self.addCleanup(admin.close)
         self.assertIs(admin._account_service, account_service)
         labels = [b.text() for b in admin.findChildren(QPushButton) if b.objectName() == "actionButton"]
-        self.assertEqual(labels, ["Quản lý lớp", "Quản lý sinh viên", "Quản lý giảng viên", "Quản lý môn học", "Phân công giảng dạy", "Quản lý tài khoản",
-                                  "Nhập điểm", "Báo cáo / In ấn", "Đổi mật khẩu", "Sao lưu / Phục hồi"])
-        with patch("app.ui.admin_dashboard.LecturerManagementDialog") as dialog_class:
-            admin._handle_action("Quản lý giảng viên")
-        dialog_class.assert_called_once_with(lecturer_service=self.service, parent=admin)
-        dialog_class.return_value.exec.assert_called_once()
-        dialog_class.return_value.deleteLater.assert_called_once()
+        self.assertEqual(labels, ["Quản lý lớp", "Quản lý sinh viên", "Quản lý giảng viên", "Quản lý môn học", "Phân công giảng dạy",
+                                  "Nhập điểm", "Báo cáo / In ấn", "Quản lý tài khoản", "Sao lưu / Phục hồi", "Đổi mật khẩu"])
+        admin._handle_action("Quản lý giảng viên")
+        page = admin.workspace.currentWidget()
+        self.assertIsInstance(page, LecturerManagementDialog)
+        self.assertIs(page._service, self.service)
+        self.assertFalse(page.isWindow())
         for cls, user in ((LecturerDashboard, User("GV00000002", "GiangVien", None, "GV00000002", True)),
                           (StudentDashboard, User("SV00000002", "SinhVien", "SV00000002", None, True))):
             dashboard = cls(user)

@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pyodbc
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
@@ -303,17 +303,11 @@ class BackupTests(unittest.TestCase):
 
     def test_admin_menu_opens_backup_screen(self):
         dashboard = AdminDashboard(ADMIN, backup_service=self.service)
-        observed = []
-
-        def inspect():
-            dialogs = [w for w in QApplication.topLevelWidgets() if isinstance(w, BackupRestoreDialog) and w.isVisible()]
-            observed.append(len(dialogs) == 1 and dialogs[0].parent() is dashboard)
-            for dialog in dialogs:
-                dialog.reject()
-
-        QTimer.singleShot(0, inspect)
         next(b for b in dashboard.findChildren(QPushButton) if b.text() == "Sao lưu / Phục hồi").click()
-        self.assertEqual(observed, [True])
+        page = dashboard.workspace.currentWidget()
+        self.assertIsInstance(page, BackupRestoreDialog)
+        self.assertFalse(page.isWindow())
+        self.assertIs(page._service, self.service)
         dashboard.close()
 
     def test_nonadmins_have_no_menu_and_services_or_repository_cannot_use_master(self):
@@ -417,18 +411,15 @@ class BackupTests(unittest.TestCase):
         dashboard = router.dashboard
         logout = QSignalSpy(dashboard.logout_requested)
 
-        def restore_dialog():
-            for dialog in QApplication.topLevelWidgets():
-                if isinstance(dialog, BackupRestoreDialog) and dialog.isVisible():
-                    dialog.backup_table.selectRow(0)
-                    dialog.restore_button.click()
-
         try:
             with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
                     patch.object(QMessageBox, "information"), \
                     patch.object(router, "return_to_login", wraps=router.return_to_login) as login:
-                QTimer.singleShot(0, restore_dialog)
                 next(b for b in dashboard.findChildren(QPushButton) if b.text() == "Sao lưu / Phục hồi").click()
+                page = dashboard.workspace.currentWidget()
+                self.assertIsInstance(page, BackupRestoreDialog)
+                page.backup_table.selectRow(0)
+                page.restore_button.click()
                 self.application.processEvents()
                 self.assertIsNone(router.dashboard)
                 self.assertTrue(router.login_window.isVisible())

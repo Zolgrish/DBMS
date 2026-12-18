@@ -330,21 +330,30 @@ class Person2UiTests(_SessionTestCase):
         )
         self.addCleanup(admin_dash.close)
         for action, target_cls in (
-            ("Quản lý lớp", "app.ui.admin_dashboard.LopManagementDialog"),
-            ("Quản lý sinh viên", "app.ui.admin_dashboard.SinhvienManagementDialog"),
-            ("Quản lý môn học", "app.ui.admin_dashboard.MonhocManagementDialog"),
-            ("Phân công giảng dạy", "app.ui.admin_dashboard.PhanCongManagementDialog"),
-            ("Nhập điểm", "app.ui.admin_dashboard.DiemManagementDialog"),
+            ("Quản lý lớp", LopManagementDialog),
+            ("Quản lý môn học", MonhocManagementDialog),
         ):
-            with patch(target_cls) as mock_dlg:
-                admin_dash._handle_action(action)
-                mock_dlg.assert_called_once()
+            admin_dash._handle_action(action)
+            self.assertIsInstance(admin_dash.workspace.currentWidget(), target_cls)
+        # Assignment data requires its own service; exercise the real page with mocked SQL reads.
+        from app.ui.phancong_management import PhanCongManagementDialog
+        with patch("app.ui.phancong_management.RolePortalService") as portal, patch.object(
+            admin_dash._lecturer_service, "find_all_lecturers", return_value=[]
+        ):
+            portal.return_value.find_all_phancong.return_value = []
+            portal.return_value.find_unassigned_phancong.return_value = []
+            admin_dash._handle_action("Phân công giảng dạy")
+        self.assertIsInstance(admin_dash.workspace.currentWidget(), PhanCongManagementDialog)
+
+        admin_dash._handle_action("Quản lý sinh viên")
+        self.assertIsInstance(admin_dash.workspace.currentWidget(), SinhvienManagementDialog)
+        admin_dash._handle_action("Nhập điểm")
+        self.assertIsInstance(admin_dash.workspace.currentWidget(), DiemManagementDialog)
 
         lec_dash = LecturerDashboard(LECTURER, diem_service=diem_svc)
         self.addCleanup(lec_dash.close)
-        with patch("app.ui.lecturer_dashboard.DiemManagementDialog") as mock_diem_dlg:
-            lec_dash._handle_action("Nhập điểm")
-            mock_diem_dlg.assert_called_once()
+        lec_dash._handle_action("Nhập điểm")
+        self.assertIsInstance(lec_dash.workspace.currentWidget(), DiemManagementDialog)
 
     def test_diem_dialog_hides_delete_and_phancong_for_lecturer(self) -> None:
         diem_svc = Mock()

@@ -1,12 +1,10 @@
 """Password-change form for the currently authenticated user."""
 
 from PySide6.QtWidgets import (
-    QDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QVBoxLayout,
 )
@@ -15,11 +13,11 @@ from app.services.change_password_service import (
     ChangePasswordError,
     ChangePasswordService,
 )
-from app.ui.styles import DIALOG_STYLE
+from app.ui.styles import DIALOG_STYLE, WorkspacePage, confirm_discard, muted, page_layout, panel, show_feedback
 from app.utils import session
 
 
-class ChangePasswordDialog(QDialog):
+class ChangePasswordDialog(WorkspacePage):
     def __init__(
         self,
         password_service: ChangePasswordService | None = None,
@@ -31,14 +29,19 @@ class ChangePasswordDialog(QDialog):
         self.setMinimumWidth(430)
         self.setStyleSheet(DIALOG_STYLE)
 
-        layout = QVBoxLayout(self)
+        layout = page_layout(self, "Đổi mật khẩu", "Cập nhật mật khẩu của tài khoản bạn đang sử dụng.")
         identity = session.current_user or {}
         login_name = identity.get("login_name", identity.get("username", ""))
         database_user = identity.get("username", "")
-        layout.addWidget(QLabel(f"SQL Login: {login_name} | Database User: {database_user}"))
+        card = panel()
+        card.setMaximumWidth(620)
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(20, 18, 20, 18)
+        card_layout.addWidget(muted(f"SQL Login: {login_name} | Database User: {database_user}"))
 
         form = QFormLayout()
         form.setSpacing(12)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
         self.current_password_input = self._password_input("currentPasswordInput")
         self.new_password_input = self._password_input("newPasswordInput")
         self.confirm_password_input = self._password_input("confirmPasswordInput")
@@ -66,8 +69,22 @@ class ChangePasswordDialog(QDialog):
         buttons.addWidget(change_button)
         buttons.addWidget(cancel_button)
 
-        layout.addLayout(form)
-        layout.addLayout(buttons)
+        card_layout.addLayout(form)
+        card_layout.addLayout(buttons)
+        layout.addWidget(card)
+        layout.addStretch()
+        self.finished.connect(lambda _result: self._clear_inputs())
+
+    def _clear_inputs(self) -> None:
+        for field in (self.current_password_input, self.new_password_input, self.confirm_password_input):
+            field.clear()
+
+    def can_leave(self) -> bool:
+        if any(field.text() for field in (self.current_password_input, self.new_password_input, self.confirm_password_input)):
+            if not confirm_discard(self):
+                return False
+        self._clear_inputs()
+        return True
 
     @staticmethod
     def _password_input(object_name: str) -> QLineEdit:
@@ -93,7 +110,7 @@ class ChangePasswordDialog(QDialog):
             current = new = confirm = ""
 
         if failure is not None:
-            QMessageBox.warning(self, "Không thể đổi mật khẩu", failure)
+            show_feedback(self, "warning", "Không thể đổi mật khẩu", failure)
             return
-        QMessageBox.information(self, "Đổi mật khẩu", "Đổi mật khẩu thành công.")
-        self.accept()
+        if not show_feedback(self, "information", "Đổi mật khẩu", "Đổi mật khẩu thành công."):
+            self.accept()

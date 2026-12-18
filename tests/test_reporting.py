@@ -91,6 +91,33 @@ class ReportingTests(unittest.TestCase):
             self.assertIn('Chưa có ĐTB',report.footer)
         finally: session.clear_session()
 
+    def test_exam_report_leaves_exam_sheet_columns_blank(self):
+        session.set_current_user(User('GV00000001','Admin',None,'GV00000001',True))
+        self.addCleanup(session.clear_session)
+        repo = Mock()
+        repo.fetch.return_value = [[('SV00000001', 'Nguyễn An', 8, 1)]]
+        report = ReportingService(repo).build('exam', 'CNTT01', mamh='CSDL')
+        self.assertEqual(report.headers, ['STT', 'Mã SV', 'Họ tên', 'Số tờ', 'Điểm', 'Chữ ký'])
+        self.assertEqual(report.rows, [[1, 'SV00000001', 'Nguyễn An', '', '', '']])
+
+    def test_subject_and_transcript_distinguish_missing_grades(self):
+        session.set_current_user(User('GV00000001','Admin',None,'GV00000001',True))
+        self.addCleanup(session.clear_session)
+        repo = Mock()
+        repo.fetch.side_effect = [
+            [[('SV00000001', 'Nguyễn An', None, 1), ('SV00000002', 'Trần Bình', None, 0)]],
+            [[('SV00000001', 'Nguyễn An', 'CSDL', 'Cơ sở dữ liệu', 3, None),
+              ('SV00000001', 'Nguyễn An', 'PY', 'Python', 2, 8)]],
+        ]
+        service = ReportingService(repo)
+        subject = service.build('subject', 'CNTT01', mamh='CSDL')
+        self.assertEqual([row[-1] for row in subject.rows], ['Vắng', 'Chưa nhập'])
+        transcript = service.build('transcript', 'CNTT01', masv='SV00000001')
+        self.assertEqual(transcript.headers[-1], 'Ghi chú')
+        self.assertEqual(transcript.rows[0][-2:], ['Vắng', 'Vắng thi'])
+        self.assertEqual(transcript.rows[1][-2:], ['8', ''])
+        self.assertIn('ĐTB: 8.00', transcript.footer)
+
 
 class ReportingUiTests(unittest.TestCase):
     @classmethod

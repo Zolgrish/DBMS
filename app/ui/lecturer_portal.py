@@ -10,15 +10,13 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
 )
 
 from app.services.role_portal_service import RolePortalService, RolePortalServiceError
-from app.ui.styles import DIALOG_STYLE
+from app.ui.styles import DIALOG_STYLE, page_layout, style_table, show_feedback
 
 
 class LecturerProfileDialog(QDialog):
@@ -29,14 +27,17 @@ class LecturerProfileDialog(QDialog):
         self.setMinimumWidth(420)
         self.setStyleSheet(DIALOG_STYLE)
 
-        layout = QVBoxLayout(self)
+        layout = page_layout(self, "Hồ sơ cá nhân", "Thông tin giảng viên của tài khoản đang đăng nhập.")
         group = QGroupBox("Thông tin giảng viên")
+        group.setMaximumWidth(620)
         form = QFormLayout(group)
+        form.setContentsMargins(18, 16, 18, 16)
+        form.setVerticalSpacing(12)
 
         try:
             profile = self._service.get_lecturer_profile()
         except (RolePortalServiceError, PermissionError) as error:
-            QMessageBox.critical(self, "Lỗi tải hồ sơ", str(error))
+            show_feedback(self, "critical", "Lỗi tải hồ sơ", str(error))
             profile = None
 
         if profile:
@@ -48,6 +49,7 @@ class LecturerProfileDialog(QDialog):
             form.addRow(QLabel("Không tìm thấy thông tin giảng viên."))
 
         layout.addWidget(group)
+        layout.addStretch()
         buttons = QHBoxLayout()
         buttons.addStretch()
         close_btn = QPushButton("Đóng")
@@ -69,8 +71,7 @@ class LecturerAssignmentsDialog(QDialog):
         self.resize(900, 600)
         self.setStyleSheet(DIALOG_STYLE)
 
-        layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Danh sách lớp & môn được phân công (chọn một dòng để xem danh sách sinh viên):"))
+        layout = page_layout(self, "Phân công & Lớp dạy", "Chọn một lớp và môn được phân công để xem danh sách sinh viên.")
 
         self.pc_table = QTableWidget(0, len(self.PC_HEADERS))
         self.pc_table.setObjectName("gvPhanCongTable")
@@ -79,10 +80,12 @@ class LecturerAssignmentsDialog(QDialog):
         self.pc_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.pc_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.pc_table.horizontalHeader().setStretchLastSection(True)
+        style_table(self.pc_table, 3)
         self.pc_table.itemSelectionChanged.connect(self._on_assignment_selected)
         layout.addWidget(self.pc_table, 1)
 
         self.sv_label = QLabel("Danh sách sinh viên lớp đang dạy:")
+        self.sv_label.setProperty("section", True)
         layout.addWidget(self.sv_label)
 
         self.sv_table = QTableWidget(0, len(self.SV_HEADERS))
@@ -92,6 +95,7 @@ class LecturerAssignmentsDialog(QDialog):
         self.sv_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.sv_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.sv_table.horizontalHeader().setStretchLastSection(True)
+        style_table(self.sv_table, 6)
         layout.addWidget(self.sv_table, 2)
 
         buttons = QHBoxLayout()
@@ -107,7 +111,7 @@ class LecturerAssignmentsDialog(QDialog):
         try:
             self._assignments = self._service.get_lecturer_assignments()
         except (RolePortalServiceError, PermissionError) as error:
-            QMessageBox.critical(self, "Lỗi tải phân công", str(error))
+            show_feedback(self, "critical", "Lỗi tải phân công", str(error))
             self._assignments = []
 
         self.pc_table.setRowCount(len(self._assignments))
@@ -139,7 +143,7 @@ class LecturerAssignmentsDialog(QDialog):
         try:
             students = self._service.get_lecturer_class_students(malop)
         except (RolePortalServiceError, PermissionError) as error:
-            QMessageBox.warning(self, "Lỗi tải sinh viên", str(error))
+            show_feedback(self, "warning", "Lỗi tải sinh viên", str(error))
             students = []
 
         self.sv_table.setRowCount(len(students))
