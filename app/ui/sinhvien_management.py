@@ -216,7 +216,7 @@ class SinhvienManagementDialog(WorkspacePage):
         self.add_button = QPushButton("Thêm sinh viên")
         self.delete_button = QPushButton("Xóa")
         self.save_button = QPushButton("Lưu thay đổi")
-        self.undo_button = QPushButton("Phục hồi")
+        self.undo_button = QPushButton("Hủy chỉnh sửa")
         self.close_button = QPushButton("Đóng")
 
         self.add_button.setObjectName("addSvButton")
@@ -256,7 +256,7 @@ class SinhvienManagementDialog(WorkspacePage):
     def _open_lop_management(self) -> None:
         self.navigate_requested.emit("Quản lý lớp")
 
-    def _load_lops(self) -> None:
+    def _load_lops(self, select_malop: str | None = None, select_masv: str | None = None) -> None:
         try:
             self._lops = self._lop_service.find_all()
         except (LopServiceError, PermissionError) as error:
@@ -271,10 +271,18 @@ class SinhvienManagementDialog(WorkspacePage):
             label = f"{lop.malop} - {lop.tenlop}"
             self.lop_combo.addItem(label, lop.malop)
             self.form_lop_combo.addItem(label, lop.malop)
+        if select_malop:
+            index = self.lop_combo.findData(select_malop)
+            if index >= 0:
+                self.lop_combo.setCurrentIndex(index)
         self.lop_combo.blockSignals(False)
         self.form_lop_combo.blockSignals(False)
 
-        self._load_students()
+        self._load_students(select_masv)
+
+    def refresh_after_undo(self) -> None:
+        self._is_adding = False
+        self._load_lops(self.lop_combo.currentData(), self._current_masv)
 
     def _on_lop_changed(self) -> None:
         if not self.can_leave():

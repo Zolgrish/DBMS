@@ -2,7 +2,7 @@
 
 import os
 import unittest
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -15,7 +15,9 @@ from app.models.lop import Lop
 from app.models.monhoc import Monhoc
 from app.models.sinhvien import Sinhvien
 from app.models.user import User
+from app.services import undo_service
 from app.ui.admin_dashboard import AdminDashboard
+from app.ui.lecturer_dashboard import LecturerDashboard
 from app.ui.account_management import AccountFormDialog, AccountManagementDialog
 from app.ui.lop_management import LopManagementDialog
 from app.ui.diem_management import DiemManagementDialog
@@ -63,6 +65,47 @@ class AcademicUiTests(unittest.TestCase):
         page.undo_button.click()
         page.close_button.click()
         self.assertIs(dashboard.workspace.currentWidget(), dashboard.overview)
+
+    def test_committed_undo_preserves_filters_and_respects_unsaved_changes(self):
+        entries = [undo_service.UndoEntry(12, "Diem", "SAVE", [["SV00000001", "PY"]], datetime(2026, 12, 18, 9))]
+
+        def restore(entry_id):
+            self.assertEqual(entry_id, 12)
+            entry = entries.pop()
+            self.diem.get_grading_list.return_value = [DiemSinhvienRow("SV00000001", "Nguyễn", "An", 4.0)]
+            session.events.undo_changed.emit()
+            return entry
+
+        with patch.object(undo_service, "history", side_effect=lambda: list(entries)), \
+             patch.object(undo_service, "undo_latest", side_effect=restore) as undo:
+            dashboard = AdminDashboard(ADMIN, lop_service=self.lop, diem_service=self.diem)
+            self.addCleanup(dashboard.close)
+            dashboard._navigate("Nhập điểm")
+            page = dashboard.workspace.currentWidget()
+            page.monhoc_combo.setCurrentIndex(1)
+            page._start_grading()
+            self.assertTrue(dashboard.undo_committed_button.isEnabled())
+            self.assertEqual(dashboard.undo_history_button.text(), "Lịch sử (1)")
+            page.diem_table.item(0, 2).setText("8")
+            with patch.object(QMessageBox, "question", side_effect=[QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No]):
+                dashboard.undo_committed_button.click()
+            undo.assert_not_called()
+            self.assertEqual(page.diem_table.item(0, 2).text(), "8")
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                dashboard.undo_committed_button.click()
+            undo.assert_called_once_with(12)
+            self.assertIs(dashboard.workspace.currentWidget(), page)
+            self.assertEqual(page.monhoc_combo.currentData(), "PY")
+            self.assertEqual(float(page.diem_table.item(0, 2).text()), 4.0)
+            self.assertFalse(dashboard.undo_committed_button.isEnabled())
+            self.assertEqual(dashboard.undo_history_button.text(), "Lịch sử (0)")
+
+    def test_lecturer_has_no_committed_undo_controls(self):
+        lecturer = User("GV00000002", "GiangVien", None, "GV00000002", True)
+        session.set_current_user(lecturer)
+        dashboard = LecturerDashboard(lecturer)
+        self.addCleanup(dashboard.close)
+        self.assertFalse(hasattr(dashboard, "undo_committed_button"))
 
     def test_account_create_form_is_inline_and_cancel_preserves_list(self):
         service = Mock()

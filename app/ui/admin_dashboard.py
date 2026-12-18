@@ -147,6 +147,11 @@ class AdminDashboard(DashboardWindow):
                 and current.get("role") == "Admin" and current.get("username") == self.user.username):
             self._refresh_overview()
 
+    def _show_overview(self) -> None:
+        super()._show_overview()
+        if self._active_action is None and not self._overview_loaded:
+            self._refresh_overview()
+
     def _refresh_overview(self) -> None:
         """Read only with the existing authenticated Admin services."""
         self._overview_loaded = True

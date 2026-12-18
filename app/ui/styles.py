@@ -203,6 +203,11 @@ DIALOG_STYLE = """
     QPushButton#actionButton:focus, QPushButton#overviewButton:focus, QPushButton#logoutButton:focus {
         border-color: #2563EB;
     }
+    QPushButton#undoHistoryButton:checked {
+        color: #1D4ED8; background: #EFF6FF; border-color: #BFDBFE;
+    }
+    QListWidget#undoHistoryList { background: #FFFFFF; border: 0; border-bottom: 1px solid #E2E8F0; padding: 4px 20px; }
+    QListWidget#undoHistoryList::item { padding: 7px 4px; border-bottom: 1px solid #F1F5F9; }
     QTableWidget, QTextBrowser {
         color: #0F172A; background: #FFFFFF; alternate-background-color: #F8FAFC;
         gridline-color: #E2E8F0; border: 1px solid #E2E8F0; border-radius: 6px;

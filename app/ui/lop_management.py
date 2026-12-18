@@ -73,7 +73,7 @@ class LopManagementDialog(WorkspacePage):
         self.delete_button.setProperty("variant", "danger")
         self.save_button = QPushButton("Lưu thay đổi")
         self.save_button.setProperty("variant", "primary")
-        self.undo_button = QPushButton("Phục hồi")
+        self.undo_button = QPushButton("Hủy chỉnh sửa")
         self.close_button = QPushButton("Đóng")
 
         self.add_button.setObjectName("addLopButton")
@@ -176,6 +176,9 @@ class LopManagementDialog(WorkspacePage):
 
     def can_leave(self) -> bool:
         return not self._is_dirty() or confirm_discard(self)
+
+    def refresh_after_undo(self) -> None:
+        self._load_lops(self._current_malop)
 
     def _update_button_states(self) -> None:
         has_selection = self._current_malop is not None

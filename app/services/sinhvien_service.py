@@ -9,6 +9,7 @@ from app.repositories.lop_repository import LopRepository
 from app.repositories.sinhvien_repository import SinhvienRepository
 from app.services.account_service import AccountService, AccountServiceError
 from app.services.authorization import require_admin
+from app.services import undo_service
 from app.utils import session
 
 
@@ -24,6 +25,7 @@ class SinhvienService:
         account_service: AccountService | None = None,
     ) -> None:
         self._sinhviens = sinhvien_repository or SinhvienRepository()
+        self._write = undo_service.sql_writer(self._sinhviens, SinhvienRepository)
         self._lops = lop_repository or LopRepository()
         self._account_service = account_service or AccountService()
 
@@ -81,12 +83,12 @@ class SinhvienService:
                 hinh=hinh,
             )
 
-        def _create_atomic() -> None:
+        def _create_atomic() -> bytes:
             with session.qldsv_transaction():
                 _op()
-                self._account_service.create_student_account(masv)
+                return self._account_service.create_student_account(masv)
 
-        self._execute(_create_atomic)
+        self._execute(self._write, "Sinhvien", "INSERT", [(masv,)], _create_atomic)
         return None
 
     def update(
@@ -130,7 +132,7 @@ class SinhvienService:
                 hinh=hinh,
             )
 
-        self._execute(_op)
+        self._execute(self._write, "Sinhvien", "UPDATE", [(masv,)], _op)
 
     def delete(self, masv: str) -> None:
         require_admin()
@@ -145,7 +147,7 @@ class SinhvienService:
                 )
             self._sinhviens.delete(masv)
 
-        self._execute(_op)
+        self._execute(self._write, "Sinhvien", "DELETE", [(masv,)], _op)
 
     @staticmethod
     def _utf16_length(value: str) -> int:
@@ -217,6 +219,8 @@ class SinhvienService:
             return operation(*args)
         except SinhvienServiceError:
             raise
+        except undo_service.UndoError as error:
+            raise SinhvienServiceError(str(error)) from None
         except AccountServiceError as error:
             raise SinhvienServiceError(f"Không thể tạo sinh viên và tài khoản: {error}") from None
         except session.SessionRequiredError:

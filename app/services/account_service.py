@@ -38,6 +38,7 @@ class AccountService:
         52017: "Không tìm thấy MAGV hợp lệ gồm 10 ký tự trong danh sách giảng viên.",
         52018: "Không thể khóa hoặc mở khóa chính tài khoản đang đăng nhập.",
         52019: "Không thể thay đổi trạng thái tài khoản SQL. Hãy tải lại danh sách và thử lại.",
+        52024: "Tài khoản đang được xử lý ở phiên khác. Vui lòng thử lại.",
     }
 
     def __init__(self, account_repository: AccountRepository | None = None) -> None:

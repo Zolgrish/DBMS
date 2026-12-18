@@ -99,6 +99,11 @@ BEGIN
                 SELECT 1 FROM dbo.Giangvien WITH (UPDLOCK,HOLDLOCK) WHERE MAGV=@UserName)
                 THROW 52017, 'Staff DatabaseUser must be an existing 10-character Giangvien.MAGV.', 1;
         END;
+        -- Share the account lock with Admin Undo; keep it through the outer commit.
+        DECLARE @AccountResource nvarchar(255)=N'QLDSV:Account:'+UPPER(@Name), @AccountLock int;
+        EXEC @AccountLock=sys.sp_getapplock @Resource=@AccountResource, @LockMode='Exclusive',
+             @LockOwner='Transaction', @LockTimeout=1000;
+        IF @AccountLock<0 THROW 52024, 'Account is busy; retry the operation.', 1;
         IF EXISTS (SELECT 1 FROM sys.server_principals WHERE name=@Name)
             THROW 52004, 'Server principal already exists; existing accounts are never repurposed.', 1;
         IF EXISTS (SELECT 1 FROM sys.database_principals WHERE name=@UserName)
@@ -185,6 +190,10 @@ BEGIN
         THROW 52014, 'Self-delete is forbidden; use a different Admin connection.', 1;
     BEGIN TRY
         BEGIN TRANSACTION;
+        DECLARE @AccountResource nvarchar(255)=N'QLDSV:Account:'+UPPER(@Name), @AccountLock int;
+        EXEC @AccountLock=sys.sp_getapplock @Resource=@AccountResource, @LockMode='Exclusive',
+             @LockOwner='Transaction', @LockTimeout=1000;
+        IF @AccountLock<0 THROW 52024, 'Account is busy; retry the operation.', 1;
         IF (SELECT COUNT(*) FROM sys.database_principals
             WHERE name IN (N'QLDSV_ADMIN',N'QLDSV_GIANGVIEN',N'QLDSV_SINHVIEN')
               AND type='R' AND is_fixed_role=0
@@ -320,6 +329,10 @@ BEGIN
 
     BEGIN TRY
         BEGIN TRANSACTION;
+        DECLARE @AccountResource nvarchar(255)=N'QLDSV:Account:'+UPPER(@Name), @AccountLock int;
+        EXEC @AccountLock=sys.sp_getapplock @Resource=@AccountResource, @LockMode='Exclusive',
+             @LockOwner='Transaction', @LockTimeout=1000;
+        IF @AccountLock<0 THROW 52024, 'Account is busy; retry the operation.', 1;
         IF (SELECT COUNT(*) FROM sys.database_principals
             WHERE name IN (N'QLDSV_ADMIN',N'QLDSV_GIANGVIEN',N'QLDSV_SINHVIEN')
               AND type='R' AND is_fixed_role=0
@@ -454,6 +467,7 @@ BEGIN
             @Lecturer int=ISNULL(IS_ROLEMEMBER(N'QLDSV_GIANGVIEN'),-1),
             @Student int=ISNULL(IS_ROLEMEMBER(N'QLDSV_SINHVIEN'),-1),
             @BusinessRole sysname, @sql nvarchar(max), @Error int;
+    DECLARE @AccountResource nvarchar(255)=N'QLDSV:Account:'+UPPER(@Login), @AccountLock int=-999;
     BEGIN TRY
         -- Same runtime mapping/entity/direct-membership rules as login.
         -- Reject impersonation, contained/system users and stale SID mappings.
@@ -492,6 +506,10 @@ BEGIN
             THROW 52102, 'Current password rejected.', 1;
         IF @NewPassword IS NULL OR DATALENGTH(@NewPassword) NOT BETWEEN 2 AND 256
             THROW 52103, 'New password rejected by SQL Server password requirements.', 1;
+        -- Session ownership preserves the existing single-statement password change.
+        EXEC @AccountLock=sys.sp_getapplock @Resource=@AccountResource, @LockMode='Exclusive',
+             @LockOwner='Session', @LockTimeout=1000;
+        IF @AccountLock<0 THROW 52104, 'Account is busy; retry the operation.', 1;
         -- One self-change statement, including OLD_PASSWORD even for Admin.
         -- No transaction, policy change, elevation or password-reset branch.
         SET @sql=N'ALTER LOGIN '+QUOTENAME(@Login)+N' WITH PASSWORD = N'''
@@ -501,12 +519,16 @@ BEGIN
         SET @NewPassword=NULL;
         EXEC (@sql);
         SET @sql=NULL;
+        EXEC sys.sp_releaseapplock @Resource=@AccountResource, @LockOwner='Session';
+        SET @AccountLock=-999;
     END TRY
     BEGIN CATCH
         SET @Error=ERROR_NUMBER();
         SET @OldPassword=NULL;
         SET @NewPassword=NULL;
         SET @sql=NULL;
+        IF @AccountLock>=0
+            EXEC sys.sp_releaseapplock @Resource=@AccountResource, @LockOwner='Session';
         IF @Error IN (52101,52102,52103,52104) THROW;
         -- 15151 is ambiguous until the identity preflight above has passed.
         IF @Error=15151

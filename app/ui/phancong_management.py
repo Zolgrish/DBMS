@@ -164,6 +164,16 @@ class PhanCongManagementDialog(QDialog):
                          ("magv", "hoten_gv", "malop", "tenlop", "mamh", "tenmh"))
         self._on_assigned_selection_changed()
 
+    def refresh_after_undo(self) -> None:
+        malop = self.filter_lop_combo.currentData()
+        with QSignalBlocker(self.filter_lop_combo), QSignalBlocker(self.assign_gv_combo), QSignalBlocker(self.edit_gv_combo):
+            self.filter_lop_combo.clear()
+            self.assign_gv_combo.clear()
+            self.edit_gv_combo.clear()
+            self._load_combos()
+            self.filter_lop_combo.setCurrentIndex(max(0, self.filter_lop_combo.findData(malop)))
+        self._reload_tables()
+
     @staticmethod
     def _fill_table(table, items, fields):
         with QSignalBlocker(table):

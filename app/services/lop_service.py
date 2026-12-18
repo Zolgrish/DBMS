@@ -5,6 +5,7 @@ import pyodbc
 from app.models.lop import Lop
 from app.repositories.lop_repository import LopRepository
 from app.services.authorization import require_admin
+from app.services import undo_service
 from app.utils import session
 
 
@@ -15,6 +16,7 @@ class LopServiceError(Exception):
 class LopService:
     def __init__(self, lop_repository: LopRepository | None = None) -> None:
         self._lops = lop_repository or LopRepository()
+        self._write = undo_service.sql_writer(self._lops, LopRepository)
 
     def find_all(self) -> list[Lop]:
         require_admin()
@@ -32,7 +34,7 @@ class LopService:
                 raise LopServiceError(f"Tên lớp '{tenlop}' đã tồn tại.")
             self._lops.create(malop, tenlop)
 
-        self._execute(_op)
+        self._execute(self._write, "Lop", "INSERT", [(malop,)], _op)
 
     def update(self, malop: str, tenlop: str) -> None:
         require_admin()
@@ -46,7 +48,7 @@ class LopService:
                 raise LopServiceError(f"Tên lớp '{tenlop}' đã tồn tại.")
             self._lops.update(malop, tenlop)
 
-        self._execute(_op)
+        self._execute(self._write, "Lop", "UPDATE", [(malop,)], _op)
 
     def delete(self, malop: str) -> None:
         require_admin()
@@ -65,7 +67,7 @@ class LopService:
                 )
             self._lops.delete(malop)
 
-        self._execute(_op)
+        self._execute(self._write, "Lop", "DELETE", [(malop,)], _op)
 
     @staticmethod
     def _utf16_length(value: str) -> int:

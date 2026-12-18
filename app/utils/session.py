@@ -14,12 +14,14 @@ class SessionRequiredError(ValueError):
 
 class _SessionEvents(QObject):
     invalidated = Signal()
+    undo_changed = Signal()
 
 
 events = _SessionEvents()
 current_user: dict[str, str] | None = None
 _qldsv_connection = None
 _master_connection = None
+_transaction_connection = None
 
 
 def close_connection(connection) -> None:
@@ -124,9 +126,16 @@ def master_cursor():
 
 @contextmanager
 def qldsv_transaction():
-    """Own one explicit transaction without changing the shared autocommit mode."""
+    """Join an application-owned transaction or own a new explicit one."""
+    global _transaction_connection
+    connection = require_qldsv_connection()
+    if _transaction_connection is connection:
+        with qldsv_cursor() as cursor:
+            yield cursor
+        return
     with qldsv_cursor() as cursor:
         cursor.execute("IF @@TRANCOUNT <> 0 THROW 56002, 'Unexpected active transaction.', 1; BEGIN TRANSACTION;")
+        _transaction_connection = connection
         try:
             yield cursor
             cursor.execute("IF @@TRANCOUNT <> 1 THROW 56002, 'Transaction ownership changed.', 1; COMMIT TRANSACTION;")
@@ -137,3 +146,5 @@ def qldsv_transaction():
                 # An uncertain transaction must never leak into another operation.
                 invalidate_session()
             raise
+        finally:
+            _transaction_connection = None

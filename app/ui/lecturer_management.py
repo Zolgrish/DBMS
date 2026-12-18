@@ -179,6 +179,9 @@ class LecturerManagementDialog(WorkspacePage):
     def can_leave(self) -> bool:
         return self.forms.can_leave()
 
+    def refresh_after_undo(self) -> None:
+        self._load_lecturers()
+
     def _add_lecturer(self) -> None:
         self._open_form()
 

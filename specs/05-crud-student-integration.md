@@ -39,6 +39,13 @@ Nếu tạo account thất bại, flow thêm SV phải rollback hoặc compensat
 
 Không để orphan SQL Login/User. Backlog ưu tiên xử lý account trước khi xóa SV hoặc chặn xóa khi account chưa được xử lý.
 
+### Hoàn tác CRUD đã lưu
+
+- Admin dùng chung Stack cục bộ `#UndoStack` cho Lớp, Sinh viên, Giảng viên, Môn học, Phân công và Điểm trong một phiên SQL; thêm, sửa, xóa lần lượt được hoàn tác bằng xóa, khôi phục giá trị cũ, thêm lại bản ghi. Lưu điểm hỗn hợp là một phần tử.
+- Hoàn tác thêm SV chỉ được xóa tự động SQL Login/User sinh ra bởi chính thao tác đó khi SID, mapping, role và metadata kiểm tra vẫn khớp. Dùng SP xóa tài khoản hiện có; không lưu mật khẩu/hash, không xóa account được thay thế hoặc đang sử dụng.
+- Undo và các SP tạo/xóa/khóa/đổi mật khẩu cùng lấy khóa ứng dụng theo tên Login. Thay đổi bằng DDL trực tiếp ngoài các SP không tham gia giao thức khóa; metadata thay đổi trước khi Undo kiểm tra vẫn bị từ chối.
+- Hoàn tác xóa SV khôi phục hồ sơ ở trạng thái ngay trước khi xóa (account đã được xử lý riêng). Không tự cấp lại account. Nếu ràng buộc hoặc xung đột làm hoàn tác thất bại, rollback toàn bộ và giữ phần tử Stack.
+
 ## Quản lý Môn học
 
 - CRUD + Thoát.
