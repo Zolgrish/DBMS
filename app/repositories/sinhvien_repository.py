@@ -12,6 +12,17 @@ class SinhvienRepository:
             rows = cursor.execute("EXEC dbo.sp_GetSinhVienByLop @MALOP=?;", malop).fetchall()
         return [self._map_row(row) for row in rows]
 
+    def find_all(self) -> list[Sinhvien]:
+        with session.qldsv_cursor() as cursor:
+            rows = cursor.execute(
+                """
+                SELECT MASV, HO, TEN, MALOP, PHAI, NGAYSINH, NOISINH, DIACHI, GHICHU, NGHIHOC, HINH
+                FROM dbo.Sinhvien
+                ORDER BY MALOP, MASV;
+                """
+            ).fetchall()
+        return [self._map_row(row) for row in rows]
+
     def find_all_masv(self) -> list[str]:
         with session.qldsv_cursor() as cursor:
             rows = cursor.execute("SELECT MASV FROM dbo.Sinhvien;").fetchall()

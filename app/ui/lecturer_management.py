@@ -175,8 +175,10 @@ class LecturerManagementDialog(WorkspacePage):
 
         self.phai_combo = QComboBox()
         self.phai_combo.setObjectName("lecturerPhaiCombo")
+        self.phai_combo.setPlaceholderText("-- Chọn phái --")
         self.phai_combo.addItem("Nam", True)
         self.phai_combo.addItem("Nữ", False)
+        self.phai_combo.setCurrentIndex(-1)
         self.phai_combo.currentIndexChanged.connect(self._update_button_states)
 
         form_grid.addWidget(QLabel("MAGV (*)"), 0, 0)
@@ -306,7 +308,7 @@ class LecturerManagementDialog(WorkspacePage):
         self.magv_input.setReadOnly(False)
         self.ho_input.clear()
         self.ten_input.clear()
-        self.phai_combo.setCurrentIndex(0)
+        self.phai_combo.setCurrentIndex(-1)
         self.magv_input.blockSignals(False)
         self.ho_input.blockSignals(False)
         self.ten_input.blockSignals(False)
@@ -343,9 +345,13 @@ class LecturerManagementDialog(WorkspacePage):
             return (
                 self.ho_input.text().strip() != (current.ho or "")
                 or self.ten_input.text().strip() != (current.ten or "")
-                or bool(self.phai_combo.currentData()) != current.phai
+                or self.phai_combo.currentData() != current.phai
             )
-        return bool(self.ho_input.text().strip() or self.ten_input.text().strip())
+        return bool(
+            self.ho_input.text().strip()
+            or self.ten_input.text().strip()
+            or self.phai_combo.currentIndex() >= 0
+        )
 
     def can_leave(self) -> bool:
         return not self._is_dirty() or confirm_discard(self)
@@ -362,9 +368,12 @@ class LecturerManagementDialog(WorkspacePage):
         magv = self._editing_magv if self._editing_magv is not None else self.magv_input.text().strip().upper()
         ho = self.ho_input.text().strip()
         ten = self.ten_input.text().strip()
-        phai = bool(self.phai_combo.currentData())
+        phai = self.phai_combo.currentData()
         if not ho or not ten:
             show_feedback(self, "warning", "Không thể lưu giảng viên", "Họ và Tên giảng viên không được để trống.")
+            return
+        if phai is None:
+            show_feedback(self, "warning", "Không thể lưu giảng viên", "Vui lòng chọn Phái (Nam hoặc Nữ).")
             return
         try:
             if self._editing_magv is None:

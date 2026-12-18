@@ -315,6 +315,8 @@ class Person2UiTests(_SessionTestCase):
 
         sv_dlg = SinhvienManagementDialog(sinhvien_service=sv_svc, lop_service=lop_svc)
         self.addCleanup(sv_dlg.close)
+        self.assertEqual(sv_dlg.lop_combo.currentIndex(), -1)
+        sv_dlg.lop_combo.setCurrentIndex(0)
         self.assertEqual(sv_dlg.sv_table.rowCount(), 1)
 
         diem_dlg = DiemManagementDialog(diem_service=diem_svc)

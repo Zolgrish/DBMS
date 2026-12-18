@@ -91,6 +91,7 @@ class AcademicUiTests(unittest.TestCase):
         self.assertEqual(page.lecturer_table.currentRow(), -1)
         page.ho_input.setText("Lê")
         page.ten_input.setText("Lan")
+        page.phai_combo.setCurrentIndex(0)
         with patch.object(QMessageBox, "information"):
             page._save()
         service.create_lecturer.assert_called_once_with(magv="GV00000013", ho="Lê", ten="Lan", phai=True)
@@ -232,10 +233,12 @@ class AcademicUiTests(unittest.TestCase):
         self.sv.next_masv.return_value = "SV00000003"
         dialog = SinhvienManagementDialog(self.sv, self.lop)
         self.addCleanup(dialog.close)
-        # No row selected by default; ready to add SV00000003
+        # No class or row selected by default; ready to add SV00000003
+        self.assertEqual(dialog.lop_combo.currentIndex(), -1)
         self.assertEqual(dialog.sv_table.currentRow(), -1)
         self.assertEqual(dialog.masv_input.text(), "SV00000003")
         self.assertEqual(dialog.save_button.text(), "Thêm")
+        dialog.lop_combo.setCurrentIndex(0)
         # Trigger Edit from '...' action menu -> loads sv1 and switches button to 'Xác nhận'
         dialog._start_edit(sv1)
         self.assertEqual(dialog.masv_input.text(), "SV00000001")

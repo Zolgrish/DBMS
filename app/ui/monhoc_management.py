@@ -1,6 +1,6 @@
 """Admin Subject (Monhoc) management page: search -> top form -> bottom full table with '...' actions."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QGridLayout,
@@ -10,10 +10,10 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from app.models.monhoc import Monhoc
@@ -27,6 +27,88 @@ from app.ui.styles import (
     show_feedback,
     style_table,
 )
+
+
+class CreditInput(QWidget):
+    """Numeric input with vertically stacked +/- buttons and empty initial state."""
+
+    valueChanged = Signal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+
+        self.line_edit = QLineEdit()
+        self.line_edit.setPlaceholderText("Nhập số >= 0")
+        self.line_edit.textChanged.connect(lambda _t: self.valueChanged.emit())
+        row.addWidget(self.line_edit, 1)
+
+        btn_col = QVBoxLayout()
+        btn_col.setContentsMargins(0, 0, 0, 0)
+        btn_col.setSpacing(1)
+
+        self.up_btn = QPushButton("▲")
+        self.down_btn = QPushButton("▼")
+        for btn in (self.up_btn, self.down_btn):
+            btn.setFixedSize(26, 17)
+            btn.setStyleSheet(
+                "QPushButton { min-height: 0px; padding: 0px; font-size: 9px; border-radius: 4px; }"
+            )
+        self.up_btn.clicked.connect(self._increment)
+        self.down_btn.clicked.connect(self._decrement)
+        btn_col.addWidget(self.up_btn)
+        btn_col.addWidget(self.down_btn)
+        row.addLayout(btn_col)
+
+    def _increment(self) -> None:
+        text = self.line_edit.text().strip()
+        if text == "":
+            self.line_edit.setText("0")
+            return
+        try:
+            val = int(text)
+        except ValueError:
+            self.line_edit.setText("0")
+            return
+        self.line_edit.setText(str(min(99, max(0, val + 1))))
+
+    def _decrement(self) -> None:
+        text = self.line_edit.text().strip()
+        if text == "":
+            self.line_edit.setText("0")
+            return
+        try:
+            val = int(text)
+        except ValueError:
+            self.line_edit.setText("0")
+            return
+        self.line_edit.setText(str(max(0, val - 1)))
+
+    def clear(self) -> None:
+        self.line_edit.clear()
+
+    def setValue(self, val: int) -> None:
+        self.line_edit.setText(str(val))
+
+    def text(self) -> str:
+        return self.line_edit.text().strip()
+
+    def value(self) -> int:
+        text = self.line_edit.text().strip()
+        if not text:
+            raise MonhocServiceError("Vui lòng nhập đầy đủ Số tín chỉ lý thuyết và thực hành.")
+        try:
+            return int(text)
+        except ValueError:
+            raise MonhocServiceError("Số tín chỉ phải là số nguyên hợp lệ (>= 0).") from None
+
+    def setEnabled(self, enabled: bool) -> None:
+        self.line_edit.setEnabled(enabled)
+        self.up_btn.setEnabled(enabled)
+        self.down_btn.setEnabled(enabled)
+        super().setEnabled(enabled)
 
 
 class MonhocManagementDialog(WorkspacePage):
@@ -74,14 +156,12 @@ class MonhocManagementDialog(WorkspacePage):
         self.tenmh_input.setPlaceholderText("VD: Cơ sở dữ liệu")
         self.tenmh_input.textChanged.connect(self._update_button_states)
 
-        self.sotclt_spin = QSpinBox()
+        self.sotclt_spin = CreditInput()
         self.sotclt_spin.setObjectName("sotcltSpin")
-        self.sotclt_spin.setRange(0, 99)
         self.sotclt_spin.valueChanged.connect(self._update_button_states)
 
-        self.sotcth_spin = QSpinBox()
+        self.sotcth_spin = CreditInput()
         self.sotcth_spin.setObjectName("sotcthSpin")
-        self.sotcth_spin.setRange(0, 99)
         self.sotcth_spin.valueChanged.connect(self._update_button_states)
 
         form_grid.addWidget(QLabel("Mã môn học (*)"), 0, 0)
@@ -197,8 +277,8 @@ class MonhocManagementDialog(WorkspacePage):
         self.sotcth_spin.blockSignals(True)
         self.mamh_input.clear()
         self.tenmh_input.clear()
-        self.sotclt_spin.setValue(2)
-        self.sotcth_spin.setValue(1)
+        self.sotclt_spin.clear()
+        self.sotcth_spin.clear()
         self.mamh_input.setReadOnly(False)
         self.tenmh_input.setReadOnly(False)
         self.sotclt_spin.setEnabled(True)
@@ -241,10 +321,15 @@ class MonhocManagementDialog(WorkspacePage):
                 return False
             return (
                 self.tenmh_input.text().strip() != current_mh.tenmh
-                or self.sotclt_spin.value() != current_mh.sotclt
-                or self.sotcth_spin.value() != current_mh.sotcth
+                or self.sotclt_spin.text() != str(current_mh.sotclt)
+                or self.sotcth_spin.text() != str(current_mh.sotcth)
             )
-        return bool(self.mamh_input.text().strip() or self.tenmh_input.text().strip())
+        return bool(
+            self.mamh_input.text().strip()
+            or self.tenmh_input.text().strip()
+            or self.sotclt_spin.text()
+            or self.sotcth_spin.text()
+        )
 
     def can_leave(self) -> bool:
         return not self._is_dirty() or confirm_discard(self)
@@ -260,9 +345,9 @@ class MonhocManagementDialog(WorkspacePage):
     def _save(self) -> None:
         mamh = self.mamh_input.text().strip().upper()
         tenmh = self.tenmh_input.text().strip()
-        sotclt = self.sotclt_spin.value()
-        sotcth = self.sotcth_spin.value()
         try:
+            sotclt = self.sotclt_spin.value()
+            sotcth = self.sotcth_spin.value()
             if self._editing_mamh is None:
                 self._service.create(mamh, tenmh, sotclt, sotcth)
                 show_feedback(self, "information", "Thành công", f"Đã thêm môn học '{mamh}'.")

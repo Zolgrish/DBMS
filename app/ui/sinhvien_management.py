@@ -2,12 +2,14 @@
 
 from datetime import date, datetime
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCalendarWidget,
     QCheckBox,
     QComboBox,
-    QDateEdit,
+    QCompleter,
+    QDialog,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from app.models.lop import Lop
@@ -35,6 +38,122 @@ from app.ui.styles import (
     show_feedback,
     style_table,
 )
+
+
+VIETNAM_PROVINCES = (
+    "An Giang", "Bà Rịa - Vũng Tàu", "Bắc Giang", "Bắc Kạn", "Bạc Liêu",
+    "Bắc Ninh", "Bến Tre", "Bình Định", "Bình Dương", "Bình Phước",
+    "Bình Thuận", "Cà Mau", "TP. Cần Thơ", "Cao Bằng", "TP. Đà Nẵng",
+    "Đắk Lắk", "Đắk Nông", "Điện Biên", "Đồng Nai", "Đồng Tháp",
+    "Gia Lai", "Hà Giang", "Hà Nam", "TP. Hà Nội", "Hà Tĩnh",
+    "Hải Dương", "TP. Hải Phòng", "Hậu Giang", "Hòa Bình", "Hưng Yên",
+    "Khánh Hòa", "Kiên Giang", "Kon Tum", "Lai Châu", "Lâm Đồng",
+    "Lạng Sơn", "Lào Cai", "Long An", "Nam Định", "Nghệ An",
+    "Ninh Bình", "Ninh Thuận", "Phú Thọ", "Phú Yên", "Quảng Bình",
+    "Quảng Nam", "Quảng Ngãi", "Quảng Ninh", "Quảng Trị", "Sóc Trăng",
+    "Sơn La", "Tây Ninh", "Thái Bình", "Thái Nguyên", "Thanh Hóa",
+    "Thừa Thiên Huế", "Tiền Giang", "TP. Hồ Chí Minh", "Trà Vinh", "Tuyên Quang",
+    "Vĩnh Long", "Vĩnh Phúc", "Yên Bái",
+)
+
+
+class ProvinceComboBox(QComboBox):
+    """Editable searchable ComboBox preloaded with Vietnam's 63 provinces/cities."""
+
+    def __init__(self, placeholder: str, max_length: int, parent=None) -> None:
+        super().__init__(parent)
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.addItems(VIETNAM_PROVINCES)
+        self.setCurrentIndex(-1)
+        self.lineEdit().setPlaceholderText(placeholder)
+        self.lineEdit().setMaxLength(max_length)
+
+        completer = QCompleter(self.model(), self)
+        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.setCompleter(completer)
+
+    def text(self) -> str:
+        return self.currentText()
+
+    def setText(self, value: str) -> None:
+        self.setCurrentIndex(-1)
+        self.setEditText(value)
+
+    def clear(self) -> None:
+        self.setCurrentIndex(-1)
+        self.setEditText("")
+
+
+class DateInput(QWidget):
+    """Empty-by-default dd/mm/yyyy input with a side calendar picker button."""
+
+    dateChanged = Signal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+
+        self.line_edit = QLineEdit()
+        self.line_edit.setPlaceholderText("dd/mm/yyyy")
+        self.line_edit.setMaxLength(10)
+        self.line_edit.textChanged.connect(lambda _t: self.dateChanged.emit())
+        row.addWidget(self.line_edit, 1)
+
+        self.pick_btn = QPushButton("📅")
+        self.pick_btn.setToolTip("Chọn ngày từ lịch")
+        self.pick_btn.setFixedSize(34, 34)
+        self.pick_btn.setStyleSheet("QPushButton { min-height: 0px; padding: 0px; }")
+        self.pick_btn.clicked.connect(self._open_calendar)
+        row.addWidget(self.pick_btn)
+
+    def _open_calendar(self) -> None:
+        popup = QDialog(self, Qt.WindowType.Popup)
+        popup_layout = QVBoxLayout(popup)
+        popup_layout.setContentsMargins(4, 4, 4, 4)
+        cal = QCalendarWidget(popup)
+        cal.setMaximumDate(QDate.currentDate())
+        cal.setMinimumDate(QDate(1900, 1, 1))
+        try:
+            current = self.date_value()
+            if current is not None:
+                cal.setSelectedDate(QDate(current.year, current.month, current.day))
+        except SinhvienServiceError:
+            pass
+        cal.clicked.connect(lambda qd: (self.setDate(qd), popup.accept()))
+        popup_layout.addWidget(cal)
+        pos = self.mapToGlobal(self.rect().bottomLeft())
+        popup.move(pos)
+        popup.exec()
+
+    def clear(self) -> None:
+        self.line_edit.clear()
+
+    def text(self) -> str:
+        return self.line_edit.text().strip()
+
+    def setDate(self, qdate: QDate) -> None:
+        self.line_edit.setText(qdate.toString("dd/MM/yyyy"))
+
+    def date_value(self) -> date | None:
+        raw = self.line_edit.text().strip()
+        if not raw:
+            return None
+        try:
+            return datetime.strptime(raw, "%d/%m/%Y").date()
+        except ValueError:
+            raise SinhvienServiceError(
+                "Ngày sinh không hợp lệ. Vui lòng nhập đúng định dạng dd/mm/yyyy (VD: 15/01/2004)."
+            ) from None
+
+    def setEnabled(self, enabled: bool) -> None:
+        self.line_edit.setEnabled(enabled)
+        self.pick_btn.setEnabled(enabled)
+        super().setEnabled(enabled)
 
 
 class SinhvienManagementDialog(WorkspacePage):
@@ -77,8 +196,12 @@ class SinhvienManagementDialog(WorkspacePage):
         search_bar.addWidget(QLabel("Lớp:"))
         self.lop_combo = QComboBox()
         self.lop_combo.setObjectName("svLopFilterCombo")
-        self.lop_combo.setMinimumWidth(220)
+        self.lop_combo.setMinimumWidth(250)
+        self.lop_combo.setEditable(True)
+        self.lop_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.lop_combo.lineEdit().setPlaceholderText("-- Chọn hoặc nhập lớp để tìm --")
         self.lop_combo.currentIndexChanged.connect(self._on_lop_changed)
+        self.lop_combo.editTextChanged.connect(self._on_lop_changed)
         search_bar.addWidget(self.lop_combo)
 
         self.manage_lop_btn = QPushButton("Quản lý lớp")
@@ -90,9 +213,18 @@ class SinhvienManagementDialog(WorkspacePage):
         search_bar.addWidget(QLabel("Tìm kiếm:"))
         self.search_input = QLineEdit()
         self.search_input.setObjectName("svSearchInput")
-        self.search_input.setPlaceholderText("Nhập mã SV hoặc họ tên để lọc...")
+        self.search_input.setPlaceholderText("Nhập mã SV hoặc họ tên để tìm...")
         self.search_input.textChanged.connect(self._load_students)
+        self.search_input.returnPressed.connect(self._load_students)
         search_bar.addWidget(self.search_input, 1)
+
+        self.search_button = QPushButton("🔍")
+        self.search_button.setObjectName("svSearchButton")
+        self.search_button.setToolTip("Tìm kiếm sinh viên")
+        self.search_button.setFixedSize(36, 34)
+        self.search_button.setStyleSheet("QPushButton { min-height: 0px; padding: 0px; }")
+        self.search_button.clicked.connect(self._load_students)
+        search_bar.addWidget(self.search_button)
         layout.addLayout(search_bar)
 
         # 2. Top Form (Add / Edit)
@@ -122,28 +254,27 @@ class SinhvienManagementDialog(WorkspacePage):
 
         self.form_lop_combo = QComboBox()
         self.form_lop_combo.setObjectName("svFormLopCombo")
+        self.form_lop_combo.setEditable(True)
+        self.form_lop_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.form_lop_combo.lineEdit().setPlaceholderText("-- Chọn hoặc nhập lớp để tìm --")
         self.form_lop_combo.currentIndexChanged.connect(self._update_button_states)
+        self.form_lop_combo.editTextChanged.connect(self._update_button_states)
 
         self.phai_combo = QComboBox()
         self.phai_combo.setObjectName("svPhaiCombo")
+        self.phai_combo.setPlaceholderText("-- Chọn phái --")
         self.phai_combo.addItem("Nam", True)
         self.phai_combo.addItem("Nữ", False)
+        self.phai_combo.setCurrentIndex(-1)
         self.phai_combo.currentIndexChanged.connect(self._update_button_states)
 
-        self.ngaysinh_input = QDateEdit()
+        self.ngaysinh_input = DateInput()
         self.ngaysinh_input.setObjectName("svNgaysinhInput")
-        self.ngaysinh_input.setCalendarPopup(True)
-        self.ngaysinh_input.setDisplayFormat("dd/MM/yyyy")
-        self.ngaysinh_input.setDate(QDate(2004, 1, 1))
-        self.ngaysinh_input.setMaximumDate(QDate.currentDate())
-        self.ngaysinh_input.setMinimumDate(QDate(1900, 1, 1))
         self.ngaysinh_input.dateChanged.connect(self._update_button_states)
 
-        self.noisinh_input = QLineEdit()
+        self.noisinh_input = ProvinceComboBox("Chọn hoặc nhập tỉnh/thành...", 40)
         self.noisinh_input.setObjectName("svNoisinhInput")
-        self.noisinh_input.setMaxLength(40)
-        self.noisinh_input.setPlaceholderText("VD: TP. Hồ Chí Minh")
-        self.noisinh_input.textChanged.connect(self._update_button_states)
+        self.noisinh_input.editTextChanged.connect(self._update_button_states)
 
         self.diachi_input = QLineEdit()
         self.diachi_input.setObjectName("svDiachiInput")
@@ -268,6 +399,19 @@ class SinhvienManagementDialog(WorkspacePage):
             label = f"{lop.malop} - {lop.tenlop}"
             self.lop_combo.addItem(label, lop.malop)
             self.form_lop_combo.addItem(label, lop.malop)
+        filter_completer = QCompleter(self.lop_combo.model(), self.lop_combo)
+        filter_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        filter_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        filter_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.lop_combo.setCompleter(filter_completer)
+        self.lop_combo.setCurrentIndex(-1)
+        self.lop_combo.setEditText("")
+
+        completer = QCompleter(self.form_lop_combo.model(), self.form_lop_combo)
+        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.form_lop_combo.setCompleter(completer)
         self.lop_combo.blockSignals(False)
         self.form_lop_combo.blockSignals(False)
 
@@ -276,22 +420,39 @@ class SinhvienManagementDialog(WorkspacePage):
 
     def _on_lop_changed(self) -> None:
         self._load_students()
-        if self._editing_masv is None:
-            lop_idx = self.form_lop_combo.findData(self.lop_combo.currentData())
-            if lop_idx >= 0:
-                self.form_lop_combo.setCurrentIndex(lop_idx)
+
+    def _selected_filter_malop(self) -> str:
+        return self._resolve_malop_from_combo(self.lop_combo)
+
+    def _selected_form_malop(self) -> str:
+        return self._resolve_malop_from_combo(self.form_lop_combo)
+
+    def _resolve_malop_from_combo(self, combo: QComboBox) -> str:
+        text = combo.currentText().strip()
+        if not text:
+            return ""
+        idx = combo.findText(text, Qt.MatchFlag.MatchFixedString)
+        if idx >= 0:
+            return str(combo.itemData(idx) or "").strip().upper()
+        for lop in self._lops:
+            if text.upper() == lop.malop.upper():
+                return lop.malop
+        return ""
 
     def _load_students(self) -> None:
-        malop = self.lop_combo.currentData()
-        if not malop:
+        malop = self._selected_filter_malop()
+        keyword = self.search_input.text().strip()
+        if not malop and not keyword:
             self._students = []
             self.sv_table.setRowCount(0)
             self.count_label.setText("0 sinh viên")
             return
 
-        keyword = self.search_input.text().strip()
         try:
-            self._students = self._service.find_by_lop(malop, keyword=keyword)
+            if malop:
+                self._students = self._service.find_by_lop(malop, keyword=keyword)
+            else:
+                self._students = self._service.search_all(keyword)
         except (SinhvienServiceError, PermissionError) as error:
             show_feedback(self, "critical", "Lỗi tải danh sách sinh viên", str(error))
             self._students = []
@@ -359,12 +520,11 @@ class SinhvienManagementDialog(WorkspacePage):
         self.noisinh_input.clear()
         self.diachi_input.clear()
         self.ghichu_input.clear()
-        self.phai_combo.setCurrentIndex(0)
-        self.ngaysinh_input.setDate(QDate(2004, 1, 1))
+        self.form_lop_combo.setCurrentIndex(-1)
+        self.form_lop_combo.setEditText("")
+        self.phai_combo.setCurrentIndex(-1)
+        self.ngaysinh_input.clear()
         self.nghihoc_check.setChecked(False)
-        lop_idx = self.form_lop_combo.findData(self.lop_combo.currentData())
-        if lop_idx >= 0:
-            self.form_lop_combo.setCurrentIndex(lop_idx)
 
         for w in (
             self.masv_input, self.ho_input, self.ten_input, self.noisinh_input,
@@ -402,7 +562,7 @@ class SinhvienManagementDialog(WorkspacePage):
                 QDate(sv.ngaysinh.year, sv.ngaysinh.month, sv.ngaysinh.day)
             )
         else:
-            self.ngaysinh_input.setDate(QDate(2004, 1, 1))
+            self.ngaysinh_input.clear()
         self.noisinh_input.setText(sv.noisinh or "")
         self.diachi_input.setText(sv.diachi or "")
         self.ghichu_input.setText(sv.ghichu or "")
@@ -423,15 +583,17 @@ class SinhvienManagementDialog(WorkspacePage):
             sv = next((s for s in self._students if s.masv == self._editing_masv), None)
             if sv is None:
                 return False
-            qdate = self.ngaysinh_input.date()
-            cur_date = date(qdate.year(), qdate.month(), qdate.day())
-            sv_date = sv.ngaysinh.date() if isinstance(sv.ngaysinh, datetime) else sv.ngaysinh
+            sv_date_str = (
+                sv.ngaysinh.strftime("%d/%m/%Y")
+                if isinstance(sv.ngaysinh, (date, datetime))
+                else ""
+            )
             return (
                 self.ho_input.text().strip() != (sv.ho or "")
                 or self.ten_input.text().strip() != (sv.ten or "")
-                or self.form_lop_combo.currentData() != sv.malop
-                or bool(self.phai_combo.currentData()) != sv.phai
-                or cur_date != sv_date
+                or self._selected_form_malop() != sv.malop
+                or self.phai_combo.currentData() != sv.phai
+                or self.ngaysinh_input.text() != sv_date_str
                 or self.noisinh_input.text().strip() != (sv.noisinh or "")
                 or self.diachi_input.text().strip() != (sv.diachi or "")
                 or self.ghichu_input.text().strip() != (sv.ghichu or "")
@@ -440,6 +602,9 @@ class SinhvienManagementDialog(WorkspacePage):
         return bool(
             self.ho_input.text().strip()
             or self.ten_input.text().strip()
+            or self.form_lop_combo.currentText().strip()
+            or self.phai_combo.currentIndex() >= 0
+            or self.ngaysinh_input.text()
             or self.noisinh_input.text().strip()
             or self.diachi_input.text().strip()
             or self.ghichu_input.text().strip()
@@ -461,16 +626,22 @@ class SinhvienManagementDialog(WorkspacePage):
         masv = self._editing_masv if self._editing_masv is not None else self.masv_input.text().strip().upper()
         ho = self.ho_input.text().strip()
         ten = self.ten_input.text().strip()
-        malop = self.form_lop_combo.currentData() or ""
-        phai = bool(self.phai_combo.currentData())
-        qdate = self.ngaysinh_input.date()
-        ngaysinh = date(qdate.year(), qdate.month(), qdate.day())
+        malop = self._selected_form_malop()
+        phai = self.phai_combo.currentData()
         noisinh = self.noisinh_input.text().strip()
         diachi = self.diachi_input.text().strip()
         ghichu = self.ghichu_input.text().strip()
         nghihoc = self.nghihoc_check.isChecked()
 
+        if not malop:
+            show_feedback(self, "warning", "Không thể lưu sinh viên", "Vui lòng chọn lớp hợp lệ cho sinh viên.")
+            return
+        if phai is None:
+            show_feedback(self, "warning", "Không thể lưu sinh viên", "Vui lòng chọn Phái (Nam hoặc Nữ).")
+            return
+
         try:
+            ngaysinh = self.ngaysinh_input.date_value()
             if self._editing_masv is None:
                 warning = self._service.create(
                     masv=masv,
