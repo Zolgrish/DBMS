@@ -270,10 +270,11 @@ class LecturerUiTests(unittest.TestCase):
 
     def test_table_gender_buttons_and_selection(self):
         dialog = self.dialog()
-        self.assertEqual(dialog.HEADERS, ("MAGV", "Họ", "Tên", "Phái"))
+        self.assertEqual(dialog.HEADERS, ("MAGV", "Họ", "Tên", "Phái", "Thao tác"))
         self.assertEqual([dialog.lecturer_table.item(row, 3).text() for row in (0, 1)], ["Nam", "Nữ"])
-        self.assertEqual([b.text() for b in dialog.findChildren(QPushButton)],
-                         ["Thêm giảng viên", "Sửa giảng viên", "Xóa giảng viên", "Đóng"])
+        self.assertEqual(dialog.lecturer_table.currentRow(), -1)
+        self.assertEqual(dialog.save_button.text(), "Thêm")
+        self.assertEqual(dialog.undo_button.text(), "Hủy")
         self.assertEqual(dialog.lecturer_table.editTriggers(), QAbstractItemView.EditTrigger.NoEditTriggers)
         self.assertEqual(dialog.lecturer_table.selectionMode(), QAbstractItemView.SelectionMode.SingleSelection)
 
@@ -281,44 +282,37 @@ class LecturerUiTests(unittest.TestCase):
         dialog = self.dialog()
         added = Lecturer("GV00000006", "Lê", "Hoa", False)
         self.service.find_all_lecturers.return_value = [LECTURER, added]
-        dialog.add_button.click()
-        form = dialog.forms.form
-        self.assertIsInstance(form, LecturerFormDialog)
-        self.assertFalse(form.isWindow())
-        form.magv_input.setText(added.magv)
-        form.ho_input.setText(added.ho)
-        form.ten_input.setText(added.ten)
-        form.phai_combo.setCurrentIndex(1)
-        form._save()
+        dialog.magv_input.setText(added.magv)
+        dialog.ho_input.setText(added.ho)
+        dialog.ten_input.setText(added.ten)
+        dialog.phai_combo.setCurrentIndex(1)
+        with patch.object(QMessageBox, "information"):
+            dialog.save_button.click()
         self.service.create_lecturer.assert_called_once_with(magv=added.magv, ho=added.ho, ten=added.ten, phai=False)
         self.assertEqual(self.service.find_all_lecturers.call_count, 2)
         self.assertEqual(dialog.lecturer_table.item(1, 0).text(), added.magv)
 
     def test_update_refreshes_table(self):
         dialog = self.dialog()
-        dialog.lecturer_table.selectRow(0)
         self.service.find_all_lecturers.return_value = [Lecturer(LECTURER.magv, "Lê", "Bình", False)]
-        dialog.edit_button.click()
-        form = dialog.forms.form
-        self.assertEqual(form.magv_input.text(), LECTURER.magv)
-        self.assertTrue(form.magv_input.isReadOnly())
-        form.ho_input.setText("Lê")
-        form.ten_input.setText("Bình")
-        form.phai_combo.setCurrentIndex(1)
-        form._save()
+        dialog._start_edit(LECTURER)
+        self.assertEqual(dialog.magv_input.text(), LECTURER.magv)
+        self.assertTrue(dialog.magv_input.isReadOnly())
+        self.assertEqual(dialog.save_button.text(), "Xác nhận")
+        dialog.ho_input.setText("Lê")
+        dialog.ten_input.setText("Bình")
+        dialog.phai_combo.setCurrentIndex(1)
+        with patch.object(QMessageBox, "information"):
+            dialog.save_button.click()
         self.service.update_lecturer.assert_called_once_with(magv=LECTURER.magv, ho="Lê", ten="Bình", phai=False)
         self.assertEqual(self.service.find_all_lecturers.call_count, 2)
         self.assertEqual(dialog.lecturer_table.item(0, 2).text(), "Bình")
+        self.assertEqual(dialog.save_button.text(), "Thêm")
 
     def test_delete_requires_selection_and_confirmation_with_name(self):
         dialog = self.dialog()
-        with patch.object(QMessageBox, "information") as info, patch.object(QMessageBox, "question") as question:
-            dialog._delete_lecturer()
-        info.assert_called_once()
-        question.assert_not_called()
-        dialog.lecturer_table.selectRow(0)
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question:
-            dialog.delete_button.click()
+            dialog._delete_lecturer(LECTURER)
         self.assertIn(LECTURER.magv, question.call_args.args[2])
         self.assertIn("Nguyễn An", question.call_args.args[2])
         self.service.delete_lecturer.assert_not_called()
@@ -326,21 +320,21 @@ class LecturerUiTests(unittest.TestCase):
 
     def test_confirmed_delete_refreshes_table(self):
         dialog = self.dialog()
-        dialog.lecturer_table.selectRow(0)
         self.service.find_all_lecturers.return_value = []
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            dialog.delete_button.click()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(QMessageBox, "information"):
+            dialog._delete_lecturer(LECTURER)
         self.service.delete_lecturer.assert_called_once_with(LECTURER.magv)
         self.assertEqual(dialog.lecturer_table.rowCount(), 0)
         self.assertEqual(self.service.find_all_lecturers.call_count, 2)
 
     def test_delete_account_or_assignment_error_is_displayed_and_not_refreshed(self):
         dialog = self.dialog()
-        dialog.lecturer_table.selectRow(0)
         for number in (53006, 53007):
             self.service.delete_lecturer.side_effect = LecturerServiceError(LecturerService.SQL_ERRORS[number])
-            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), patch.object(QMessageBox, "warning") as warning:
-                dialog.delete_button.click()
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+                 patch.object(QMessageBox, "warning") as warning:
+                dialog._delete_lecturer(LECTURER)
             self.assertEqual(warning.call_args.args[2], LecturerService.SQL_ERRORS[number])
         self.assertEqual(self.service.find_all_lecturers.call_count, 1)
 

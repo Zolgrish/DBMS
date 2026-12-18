@@ -86,14 +86,13 @@ class AcademicUiTests(unittest.TestCase):
         ]
         page = LecturerManagementDialog(service)
         self.addCleanup(page.close)
-        with patch.object(LecturerFormDialog, "exec", return_value=0):
-            page.add_button.click()
-        form = page.findChild(LecturerFormDialog)
-        self.assertEqual(form.magv_input.text(), "GV00000013")
-        self.assertFalse(form.isWindow())
-        form.ho_input.setText("Lê")
-        form.ten_input.setText("Lan")
-        form._save()
+        self.assertEqual(page.magv_input.text(), "GV00000013")
+        self.assertEqual(page.save_button.text(), "Thêm")
+        self.assertEqual(page.lecturer_table.currentRow(), -1)
+        page.ho_input.setText("Lê")
+        page.ten_input.setText("Lan")
+        with patch.object(QMessageBox, "information"):
+            page._save()
         service.create_lecturer.assert_called_once_with(magv="GV00000013", ho="Lê", ten="Lan", phai=True)
 
     def test_assignment_page_filters_assigns_and_reassigns_without_popup(self):
@@ -227,17 +226,24 @@ class AcademicUiTests(unittest.TestCase):
         self.assertEqual(dashboard._overview_table.item(0, 2).text(), "2")
 
     def test_student_selection_does_not_discard_unsaved_edit_without_confirmation(self):
-        self.sv.find_by_lop.return_value = [
-            Sinhvien("SV00000001", "Nguyễn", "An", "CNTT01", True, date(2004, 1, 1), "", "", "", False, None),
-            Sinhvien("SV00000002", "Trần", "Bình", "CNTT01", True, date(2004, 1, 1), "", "", "", False, None),
-        ]
+        sv1 = Sinhvien("SV00000001", "Nguyễn", "An", "CNTT01", True, date(2004, 1, 1), "", "", "", False, None)
+        sv2 = Sinhvien("SV00000002", "Trần", "Bình", "CNTT01", True, date(2004, 1, 1), "", "", "", False, None)
+        self.sv.find_by_lop.return_value = [sv1, sv2]
+        self.sv.next_masv.return_value = "SV00000003"
         dialog = SinhvienManagementDialog(self.sv, self.lop)
         self.addCleanup(dialog.close)
+        # No row selected by default; ready to add SV00000003
+        self.assertEqual(dialog.sv_table.currentRow(), -1)
+        self.assertEqual(dialog.masv_input.text(), "SV00000003")
+        self.assertEqual(dialog.save_button.text(), "Thêm")
+        # Trigger Edit from '...' action menu -> loads sv1 and switches button to 'Xác nhận'
+        dialog._start_edit(sv1)
+        self.assertEqual(dialog.masv_input.text(), "SV00000001")
+        self.assertEqual(dialog.save_button.text(), "Xác nhận")
         dialog.ten_input.setText("An sửa")
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
-            dialog.sv_table.selectRow(1)
-        self.assertEqual(dialog.masv_input.text(), "SV00000001")
-        self.assertEqual(dialog.ten_input.text(), "An sửa")
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            dialog.sv_table.selectRow(1)
-        self.assertEqual(dialog.masv_input.text(), "SV00000002")
+            self.assertFalse(dialog.can_leave())
+        # Clicking red Cancel resets back to Add mode
+        dialog._undo()
+        self.assertEqual(dialog.masv_input.text(), "SV00000003")
+        self.assertEqual(dialog.save_button.text(), "Thêm")

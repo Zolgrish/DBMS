@@ -1,61 +1,71 @@
-"""Admin Subject (Monhoc) management dialog with Them, Xoa, Ghi, Phuc hoi, Thoat."""
+"""Admin Subject (Monhoc) management page: search -> top form -> bottom full table with '...' actions."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
+    QVBoxLayout,
 )
 
 from app.models.monhoc import Monhoc
 from app.services.monhoc_service import MonhocService, MonhocServiceError
-from app.ui.styles import DIALOG_STYLE, WorkspacePage, confirm_discard, page_layout, style_table, show_feedback
+from app.ui.styles import (
+    DIALOG_STYLE,
+    WorkspacePage,
+    confirm_discard,
+    make_action_menu_button,
+    page_layout,
+    show_feedback,
+    style_table,
+)
 
 
 class MonhocManagementDialog(WorkspacePage):
-    HEADERS = ("Mã môn", "Tên môn học", "TC LT", "TC TH")
+    HEADERS = ("Mã môn", "Tên môn học", "TC LT", "TC TH", "Thao tác")
 
     def __init__(self, monhoc_service: MonhocService | None = None, parent=None) -> None:
         super().__init__(parent)
         self._service = monhoc_service or MonhocService()
+        self._all_monhocs: list[Monhoc] = []
         self._monhocs: list[Monhoc] = []
-        self._is_adding = False
-        self._current_mamh: str | None = None
+        self._editing_mamh: str | None = None
 
         self.setWindowTitle("Quản lý Môn học")
-        self.resize(800, 520)
+        self.resize(920, 640)
         self.setStyleSheet(DIALOG_STYLE)
 
         layout = page_layout(self, "Quản lý môn học", "Quản lý danh mục môn học và số tín chỉ.")
-        body = QHBoxLayout()
 
-        self.monhoc_table = QTableWidget(0, len(self.HEADERS))
-        self.monhoc_table.setObjectName("monhocTable")
-        self.monhoc_table.setHorizontalHeaderLabels(self.HEADERS)
-        self.monhoc_table.horizontalHeaderItem(2).setToolTip("Số tín chỉ lý thuyết")
-        self.monhoc_table.horizontalHeaderItem(3).setToolTip("Số tín chỉ thực hành")
-        self.monhoc_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.monhoc_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.monhoc_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.monhoc_table.horizontalHeader().setStretchLastSection(True)
-        self.monhoc_table.itemSelectionChanged.connect(self._on_selection_changed)
-        style_table(self.monhoc_table)
-        body.addWidget(self.monhoc_table, 3)
+        # 1. Search bar (above the form)
+        search_bar = QHBoxLayout()
+        search_bar.addWidget(QLabel("Tìm kiếm:"))
+        self.search_input = QLineEdit()
+        self.search_input.setObjectName("monhocSearchInput")
+        self.search_input.setPlaceholderText("Nhập mã môn hoặc tên môn học để tìm kiếm...")
+        self.search_input.textChanged.connect(self._render_table)
+        search_bar.addWidget(self.search_input, 1)
+        layout.addLayout(search_bar)
 
-        form_group = QGroupBox("Thông tin môn học")
-        form_layout = QFormLayout(form_group)
+        # 2. Top Form (Add / Edit)
+        self.form_group = QGroupBox("Thêm môn học mới")
+        form_outer = QVBoxLayout(self.form_group)
+        form_grid = QGridLayout()
+        form_grid.setHorizontalSpacing(14)
+        form_grid.setVerticalSpacing(8)
 
         self.mamh_input = QLineEdit()
         self.mamh_input.setObjectName("mamhInput")
         self.mamh_input.setMaxLength(5)
-        self.mamh_input.setPlaceholderText("VD: CSDL (tối đa 5 ký tự)")
+        self.mamh_input.setPlaceholderText("VD: CSDL1 (tối đa 5 ký tự)")
         self.mamh_input.textChanged.connect(self._on_mamh_changed)
 
         self.tenmh_input = QLineEdit()
@@ -74,49 +84,59 @@ class MonhocManagementDialog(WorkspacePage):
         self.sotcth_spin.setRange(0, 99)
         self.sotcth_spin.valueChanged.connect(self._update_button_states)
 
-        form_layout.addRow("Mã môn học (*)", self.mamh_input)
-        form_layout.addRow("Tên môn học (*)", self.tenmh_input)
-        form_layout.addRow("Số tín chỉ lý thuyết", self.sotclt_spin)
-        form_layout.addRow("Số tín chỉ thực hành", self.sotcth_spin)
-        form_layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
-        form_group.setMaximumWidth(360)
-        body.addWidget(form_group, 2, Qt.AlignmentFlag.AlignTop)
+        form_grid.addWidget(QLabel("Mã môn học (*)"), 0, 0)
+        form_grid.addWidget(self.mamh_input, 0, 1)
+        form_grid.addWidget(QLabel("Tên môn học (*)"), 0, 2)
+        form_grid.addWidget(self.tenmh_input, 0, 3)
+        form_grid.addWidget(QLabel("Số TC lý thuyết"), 1, 0)
+        form_grid.addWidget(self.sotclt_spin, 1, 1)
+        form_grid.addWidget(QLabel("Số TC thực hành"), 1, 2)
+        form_grid.addWidget(self.sotcth_spin, 1, 3)
+        form_grid.setColumnStretch(1, 1)
+        form_grid.setColumnStretch(3, 2)
+        form_outer.addLayout(form_grid)
 
-        buttons = QHBoxLayout()
-        self.add_button = QPushButton("Thêm môn học")
-        self.add_button.setProperty("variant", "primary")
-        self.delete_button = QPushButton("Xóa")
-        self.delete_button.setProperty("variant", "danger")
-        self.save_button = QPushButton("Lưu thay đổi")
-        self.save_button.setProperty("variant", "primary")
-        self.undo_button = QPushButton("Phục hồi")
-        self.close_button = QPushButton("Đóng")
-
-        self.add_button.setObjectName("addMonhocButton")
-        self.delete_button.setObjectName("deleteMonhocButton")
-        self.save_button.setObjectName("saveMonhocButton")
+        action_row = QHBoxLayout()
+        action_row.addStretch()
+        self.undo_button = QPushButton("Hủy")
         self.undo_button.setObjectName("undoMonhocButton")
-        self.close_button.setObjectName("closeMonhocButton")
-
-        self.add_button.clicked.connect(self._start_add)
-        self.delete_button.clicked.connect(self._delete_selected)
-        self.save_button.clicked.connect(self._save)
+        self.undo_button.setProperty("variant", "danger_solid")
         self.undo_button.clicked.connect(self._undo)
+
+        self.save_button = QPushButton("Thêm")
+        self.save_button.setObjectName("saveMonhocButton")
+        self.save_button.setProperty("variant", "primary")
+        self.save_button.clicked.connect(self._save)
+
+        action_row.addWidget(self.undo_button)
+        action_row.addWidget(self.save_button)
+        form_outer.addLayout(action_row)
+        layout.addWidget(self.form_group)
+
+        # 3. Bottom Table (full info + '...' action column)
+        self.monhoc_table = QTableWidget(0, len(self.HEADERS))
+        self.monhoc_table.setObjectName("monhocTable")
+        self.monhoc_table.setHorizontalHeaderLabels(self.HEADERS)
+        self.monhoc_table.horizontalHeaderItem(2).setToolTip("Số tín chỉ lý thuyết")
+        self.monhoc_table.horizontalHeaderItem(3).setToolTip("Số tín chỉ thực hành")
+        self.monhoc_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.monhoc_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.monhoc_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        style_table(self.monhoc_table, stretch_column=1)
+        layout.addWidget(self.monhoc_table, 1)
+
+        footer = QHBoxLayout()
+        self.count_label = QLabel("0 môn học")
+        self.count_label.setProperty("muted", True)
+        self.close_button = QPushButton("Đóng")
+        self.close_button.setObjectName("closeMonhocButton")
         self.close_button.clicked.connect(lambda: self.accept() if self.can_leave() else None)
+        footer.addWidget(self.count_label)
+        footer.addStretch()
+        footer.addWidget(self.close_button)
+        layout.addLayout(footer)
 
-        toolbar = QHBoxLayout()
-        toolbar.addStretch()
-        toolbar.addWidget(self.add_button)
-        layout.addLayout(toolbar)
-        layout.addLayout(body, 1)
-        edit_buttons = QHBoxLayout()
-        for btn in (self.delete_button, self.save_button, self.undo_button):
-            edit_buttons.addWidget(btn)
-        form_layout.addRow(edit_buttons)
-        buttons.addStretch()
-        buttons.addWidget(self.close_button)
-        layout.addLayout(buttons)
-
+        self._reset_to_add_mode()
         self._load_monhocs()
 
     def _on_mamh_changed(self, text: str) -> None:
@@ -127,122 +147,115 @@ class MonhocManagementDialog(WorkspacePage):
             self.mamh_input.setCursorPosition(min(cursor, len(uppercase)))
         self._update_button_states()
 
-    def _load_monhocs(self, select_mamh: str | None = None) -> None:
+    def _load_monhocs(self) -> None:
         try:
-            self._monhocs = self._service.find_all()
+            self._all_monhocs = self._service.find_all()
         except (MonhocServiceError, PermissionError) as error:
             show_feedback(self, "critical", "Lỗi tải danh sách môn học", str(error))
-            self._monhocs = []
+            self._all_monhocs = []
+        self._render_table()
+
+    def _render_table(self) -> None:
+        keyword = self.search_input.text().strip().lower()
+        if keyword:
+            self._monhocs = [
+                mh
+                for mh in self._all_monhocs
+                if keyword in mh.mamh.lower() or keyword in mh.tenmh.lower()
+            ]
+        else:
+            self._monhocs = list(self._all_monhocs)
 
         self.monhoc_table.blockSignals(True)
         self.monhoc_table.setRowCount(len(self._monhocs))
-        target_row = 0 if self._monhocs else -1
         for row, mh in enumerate(self._monhocs):
-            if select_mamh and mh.mamh == select_mamh:
-                target_row = row
             for col, value in enumerate((mh.mamh, mh.tenmh, str(mh.sotclt), str(mh.sotcth))):
                 item = QTableWidgetItem(value)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 if col >= 2:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.monhoc_table.setItem(row, col, item)
-        self.monhoc_table.resizeColumnsToContents()
+            action_cell = make_action_menu_button(
+                self.monhoc_table,
+                on_edit=lambda m=mh: self._start_edit(m),
+                on_delete=lambda m=mh: self._delete_monhoc(m),
+            )
+            self.monhoc_table.setCellWidget(row, 4, action_cell)
+        self.monhoc_table.setColumnWidth(4, 72)
+        self.monhoc_table.clearSelection()
+        self.monhoc_table.setCurrentCell(-1, -1)
         self.monhoc_table.blockSignals(False)
+        self.count_label.setText(f"{len(self._monhocs)} môn học")
 
-        self._is_adding = False
-        if target_row >= 0:
-            self.monhoc_table.selectRow(target_row)
-            self._populate_from_row(target_row)
-        else:
-            self._clear_form()
-        self._update_button_states()
-
-    def _populate_from_row(self, row: int) -> None:
-        if 0 <= row < len(self._monhocs):
-            mh = self._monhocs[row]
-            self._current_mamh = mh.mamh
-            self.mamh_input.setText(mh.mamh)
-            self.mamh_input.setReadOnly(True)
-            self.tenmh_input.setText(mh.tenmh)
-            self.tenmh_input.setReadOnly(False)
-            self.sotclt_spin.setValue(mh.sotclt)
-            self.sotclt_spin.setEnabled(True)
-            self.sotcth_spin.setValue(mh.sotcth)
-            self.sotcth_spin.setEnabled(True)
-        else:
-            self._clear_form()
-
-    def _clear_form(self) -> None:
-        self._current_mamh = None
+    def _reset_to_add_mode(self) -> None:
+        self._editing_mamh = None
+        self.form_group.setTitle("Thêm môn học mới")
+        self.save_button.setText("Thêm")
+        self.mamh_input.blockSignals(True)
+        self.tenmh_input.blockSignals(True)
+        self.sotclt_spin.blockSignals(True)
+        self.sotcth_spin.blockSignals(True)
         self.mamh_input.clear()
         self.tenmh_input.clear()
-        self.sotclt_spin.setValue(0)
-        self.sotcth_spin.setValue(0)
-        self.mamh_input.setReadOnly(True)
-        self.tenmh_input.setReadOnly(True)
-        self.sotclt_spin.setEnabled(False)
-        self.sotcth_spin.setEnabled(False)
+        self.sotclt_spin.setValue(2)
+        self.sotcth_spin.setValue(1)
+        self.mamh_input.setReadOnly(False)
+        self.tenmh_input.setReadOnly(False)
+        self.sotclt_spin.setEnabled(True)
+        self.sotcth_spin.setEnabled(True)
+        self.mamh_input.blockSignals(False)
+        self.tenmh_input.blockSignals(False)
+        self.sotclt_spin.blockSignals(False)
+        self.sotcth_spin.blockSignals(False)
+        self.monhoc_table.clearSelection()
+        self.monhoc_table.setCurrentCell(-1, -1)
+        self._update_button_states()
 
-    def _on_selection_changed(self) -> None:
-        if self._is_adding:
-            return
-        row = self.monhoc_table.currentRow()
-        self._populate_from_row(row)
+    def _start_edit(self, mh: Monhoc) -> None:
+        self._editing_mamh = mh.mamh
+        self.form_group.setTitle(f"Chỉnh sửa môn học — {mh.mamh}")
+        self.save_button.setText("Xác nhận")
+        self.mamh_input.blockSignals(True)
+        self.tenmh_input.blockSignals(True)
+        self.sotclt_spin.blockSignals(True)
+        self.sotcth_spin.blockSignals(True)
+        self.mamh_input.setText(mh.mamh)
+        self.mamh_input.setReadOnly(True)
+        self.tenmh_input.setText(mh.tenmh)
+        self.tenmh_input.setReadOnly(False)
+        self.sotclt_spin.setValue(mh.sotclt)
+        self.sotcth_spin.setValue(mh.sotcth)
+        self.sotclt_spin.setEnabled(True)
+        self.sotcth_spin.setEnabled(True)
+        self.mamh_input.blockSignals(False)
+        self.tenmh_input.blockSignals(False)
+        self.sotclt_spin.blockSignals(False)
+        self.sotcth_spin.blockSignals(False)
+        self.tenmh_input.setFocus()
         self._update_button_states()
 
     def _is_dirty(self) -> bool:
-        if self._is_adding:
-            return True
-        if self._current_mamh is None:
-            return False
-        current_mh = next((m for m in self._monhocs if m.mamh == self._current_mamh), None)
-        if current_mh is None:
-            return False
-        return (
-            self.tenmh_input.text().strip() != current_mh.tenmh
-            or self.sotclt_spin.value() != current_mh.sotclt
-            or self.sotcth_spin.value() != current_mh.sotcth
-        )
+        if self._editing_mamh is not None:
+            current_mh = next((m for m in self._all_monhocs if m.mamh == self._editing_mamh), None)
+            if current_mh is None:
+                return False
+            return (
+                self.tenmh_input.text().strip() != current_mh.tenmh
+                or self.sotclt_spin.value() != current_mh.sotclt
+                or self.sotcth_spin.value() != current_mh.sotcth
+            )
+        return bool(self.mamh_input.text().strip() or self.tenmh_input.text().strip())
 
     def can_leave(self) -> bool:
         return not self._is_dirty() or confirm_discard(self)
 
     def _update_button_states(self) -> None:
-        has_selection = self._current_mamh is not None
-        dirty = self._is_dirty()
-
-        self.add_button.setEnabled(not self._is_adding)
-        self.delete_button.setEnabled(not self._is_adding and has_selection)
-        self.save_button.setEnabled(self._is_adding or dirty)
-        self.undo_button.setEnabled(self._is_adding or dirty)
-
-    def _start_add(self) -> None:
-        self._is_adding = True
-        self._current_mamh = None
-        self.monhoc_table.clearSelection()
-        self.mamh_input.setReadOnly(False)
-        self.tenmh_input.setReadOnly(False)
-        self.sotclt_spin.setEnabled(True)
-        self.sotcth_spin.setEnabled(True)
-        self.mamh_input.clear()
-        self.tenmh_input.clear()
-        self.sotclt_spin.setValue(2)
-        self.sotcth_spin.setValue(1)
-        self.mamh_input.setFocus()
-        self._update_button_states()
+        is_editing = self._editing_mamh is not None
+        self.undo_button.setVisible(is_editing or self._is_dirty())
+        self.save_button.setEnabled(True)
 
     def _undo(self) -> None:
-        if self._is_adding:
-            self._is_adding = False
-            if self._monhocs:
-                self.monhoc_table.selectRow(0)
-                self._populate_from_row(0)
-            else:
-                self._clear_form()
-        else:
-            row = self.monhoc_table.currentRow()
-            self._populate_from_row(row)
-        self._update_button_states()
+        self._reset_to_add_mode()
 
     def _save(self) -> None:
         mamh = self.mamh_input.text().strip().upper()
@@ -250,26 +263,19 @@ class MonhocManagementDialog(WorkspacePage):
         sotclt = self.sotclt_spin.value()
         sotcth = self.sotcth_spin.value()
         try:
-            if self._is_adding:
+            if self._editing_mamh is None:
                 self._service.create(mamh, tenmh, sotclt, sotcth)
                 show_feedback(self, "information", "Thành công", f"Đã thêm môn học '{mamh}'.")
             else:
-                if not self._current_mamh:
-                    return
-                self._service.update(self._current_mamh, tenmh, sotclt, sotcth)
-                show_feedback(self, "information", "Thành công", f"Đã cập nhật môn học '{self._current_mamh}'.")
-                mamh = self._current_mamh
+                self._service.update(self._editing_mamh, tenmh, sotclt, sotcth)
+                show_feedback(self, "information", "Thành công", f"Đã cập nhật môn học '{self._editing_mamh}'.")
         except (MonhocServiceError, PermissionError) as error:
             show_feedback(self, "warning", "Không thể lưu môn học", str(error))
             return
-        self._load_monhocs(select_mamh=mamh)
+        self._reset_to_add_mode()
+        self._load_monhocs()
 
-    def _delete_selected(self) -> None:
-        if not self._current_mamh:
-            return
-        mh = next((m for m in self._monhocs if m.mamh == self._current_mamh), None)
-        if not mh:
-            return
+    def _delete_monhoc(self, mh: Monhoc) -> None:
         answer = QMessageBox.question(
             self,
             "Xác nhận xóa môn học",
@@ -285,5 +291,6 @@ class MonhocManagementDialog(WorkspacePage):
         except (MonhocServiceError, PermissionError) as error:
             show_feedback(self, "warning", "Không thể xóa môn học", str(error))
             return
+        if self._editing_mamh == mh.mamh:
+            self._reset_to_add_mode()
         self._load_monhocs()
-

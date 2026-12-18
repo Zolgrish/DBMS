@@ -2,8 +2,8 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QFrame, QHeaderView, QLabel, QMessageBox, QScrollArea,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QMessageBox,
+    QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 
@@ -52,6 +52,33 @@ def confirm_discard(widget) -> bool:
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         QMessageBox.StandardButton.No,
     ) == QMessageBox.StandardButton.Yes
+
+
+def make_action_menu_button(parent, on_edit, on_delete) -> QWidget:
+    """Create a centered '...' button cell that opens an Edit/Delete popup menu."""
+    container = QWidget(parent)
+    layout = QHBoxLayout(container)
+    layout.setContentsMargins(4, 2, 4, 2)
+    layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+    btn = QPushButton("...", container)
+    btn.setObjectName("rowActionButton")
+    btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn.setFixedSize(34, 28)
+
+    def _open_menu() -> None:
+        menu = QMenu(btn)
+        edit_action = menu.addAction("Chỉnh sửa")
+        delete_action = menu.addAction("Xóa")
+        chosen = menu.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
+        if chosen is edit_action:
+            on_edit()
+        elif chosen is delete_action:
+            on_delete()
+
+    btn.clicked.connect(_open_menu)
+    layout.addWidget(btn)
+    return container
 
 
 class WorkspacePage(QDialog):
@@ -184,10 +211,23 @@ DIALOG_STYLE = """
     }
     QPushButton[variant="danger"] { background: white; color: #B91C1C; border-color: #FECACA; }
     QPushButton[variant="danger"]:hover { background: #FEF2F2; border-color: #DC2626; }
+    QPushButton[variant="danger_solid"] { color: #FFFFFF; background: #DC2626; border-color: #DC2626; }
+    QPushButton[variant="danger_solid"]:hover { background: #B91C1C; border-color: #B91C1C; }
+    QPushButton#rowActionButton {
+        min-height: 24px; padding: 0 6px; border-radius: 6px;
+        color: #334155; background: #F8FAFC; border: 1px solid #CBD5E1; font-weight: 700;
+    }
+    QPushButton#rowActionButton:hover { background: #E2E8F0; border-color: #94A3B8; color: #0F172A; }
+    QMenu {
+        background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 8px; padding: 4px;
+    }
+    QMenu::item { padding: 7px 18px; border-radius: 5px; color: #0F172A; }
+    QMenu::item:selected { background: #EFF6FF; color: #1D4ED8; }
     QPushButton#restoreButton { color: white; background: #B91C1C; border-color: #B91C1C; }
     QPushButton#restoreButton:hover { background: #991B1B; }
     QPushButton:disabled, QPushButton[variant="primary"]:disabled,
-    QPushButton[variant="danger"]:disabled, QPushButton#restoreButton:disabled {
+    QPushButton[variant="danger"]:disabled, QPushButton[variant="danger_solid"]:disabled,
+    QPushButton#restoreButton:disabled {
         color: #64748B; background: #F1F5F9; border-color: #E2E8F0;
     }
     QPushButton#actionButton, QPushButton#overviewButton, QPushButton#logoutButton {

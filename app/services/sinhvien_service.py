@@ -1,6 +1,7 @@
 """Business logic and validation for Student (Sinhvien) management."""
 
 from datetime import date, datetime
+import re
 
 import pyodbc
 
@@ -39,6 +40,17 @@ class SinhvienService:
             if q in sv.masv.lower() or q in sv.ho_ten.lower()
         ]
 
+    def next_masv(self) -> str:
+        """Return MAX + 1 student ID across all classes (e.g. SV00000010)."""
+        require_admin()
+        all_masv = self._execute(self._sinhviens.find_all_masv)
+        max_number = 0
+        for masv in all_masv:
+            match = re.fullmatch(r"SV(\d{8})", str(masv).strip().upper())
+            if match:
+                max_number = max(max_number, int(match.group(1)))
+        return f"SV{max_number + 1:08d}"
+
     def create(
         self,
         masv: str,
@@ -55,6 +67,10 @@ class SinhvienService:
     ) -> str | None:
         """Create student and SQL account together, or roll both back (SV-12)."""
         require_admin()
+        if nghihoc:
+            raise SinhvienServiceError(
+                "Không thể đánh dấu 'Đã nghỉ học' khi thêm sinh viên mới. Chỉ được cập nhật trạng thái này khi chỉnh sửa."
+            )
         masv = self._validate_masv(masv)
         malop = self._validate_malop(malop)
         ho, ten, noisinh, diachi, ghichu, hinh = self._validate_texts(

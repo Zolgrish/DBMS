@@ -1,53 +1,66 @@
-"""Admin Class (Lop) management dialog with Them, Xoa, Ghi, Phuc hoi, Thoat."""
+"""Admin Class (Lop) management page: search -> top form -> bottom full table with '...' actions."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QVBoxLayout,
 )
 
 from app.models.lop import Lop
 from app.services.lop_service import LopService, LopServiceError
-from app.ui.styles import DIALOG_STYLE, WorkspacePage, confirm_discard, page_layout, style_table, show_feedback
+from app.ui.styles import (
+    DIALOG_STYLE,
+    WorkspacePage,
+    confirm_discard,
+    make_action_menu_button,
+    page_layout,
+    show_feedback,
+    style_table,
+)
 
 
 class LopManagementDialog(WorkspacePage):
-    HEADERS = ("Mã lớp", "Tên lớp")
+    HEADERS = ("Mã lớp", "Tên lớp", "Thao tác")
 
     def __init__(self, lop_service: LopService | None = None, parent=None) -> None:
         super().__init__(parent)
         self._service = lop_service or LopService()
+        self._all_lops: list[Lop] = []
         self._lops: list[Lop] = []
-        self._is_adding = False
-        self._current_malop: str | None = None
+        self._editing_malop: str | None = None
 
         self.setWindowTitle("Quản lý danh mục Lớp")
-        self.resize(760, 500)
+        self.resize(880, 620)
         self.setStyleSheet(DIALOG_STYLE)
 
         layout = page_layout(self, "Quản lý lớp", "Quản lý danh mục lớp học và thông tin lớp.")
-        body = QHBoxLayout()
 
-        self.lop_table = QTableWidget(0, len(self.HEADERS))
-        self.lop_table.setObjectName("lopTable")
-        self.lop_table.setHorizontalHeaderLabels(self.HEADERS)
-        self.lop_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.lop_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.lop_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.lop_table.horizontalHeader().setStretchLastSection(True)
-        self.lop_table.itemSelectionChanged.connect(self._on_selection_changed)
-        style_table(self.lop_table)
-        body.addWidget(self.lop_table, 3)
+        # 1. Search bar (above the form)
+        search_bar = QHBoxLayout()
+        search_bar.addWidget(QLabel("Tìm kiếm:"))
+        self.search_input = QLineEdit()
+        self.search_input.setObjectName("lopSearchInput")
+        self.search_input.setPlaceholderText("Nhập mã lớp hoặc tên lớp để tìm kiếm...")
+        self.search_input.textChanged.connect(self._render_table)
+        search_bar.addWidget(self.search_input, 1)
+        layout.addLayout(search_bar)
 
-        form_group = QGroupBox("Thông tin lớp")
-        form_layout = QFormLayout(form_group)
+        # 2. Top Form (Add / Edit)
+        self.form_group = QGroupBox("Thêm lớp mới")
+        form_outer = QVBoxLayout(self.form_group)
+        form_grid = QGridLayout()
+        form_grid.setHorizontalSpacing(14)
+        form_grid.setVerticalSpacing(8)
+
         self.malop_input = QLineEdit()
         self.malop_input.setObjectName("malopInput")
         self.malop_input.setMaxLength(8)
@@ -60,47 +73,53 @@ class LopManagementDialog(WorkspacePage):
         self.tenlop_input.setPlaceholderText("VD: Công nghệ thông tin 01")
         self.tenlop_input.textChanged.connect(self._update_button_states)
 
-        form_layout.addRow("Mã lớp (*)", self.malop_input)
-        form_layout.addRow("Tên lớp (*)", self.tenlop_input)
-        form_layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
-        form_group.setMaximumWidth(360)
-        body.addWidget(form_group, 2, Qt.AlignmentFlag.AlignTop)
+        form_grid.addWidget(QLabel("Mã lớp (*)"), 0, 0)
+        form_grid.addWidget(self.malop_input, 0, 1)
+        form_grid.addWidget(QLabel("Tên lớp (*)"), 0, 2)
+        form_grid.addWidget(self.tenlop_input, 0, 3)
+        form_grid.setColumnStretch(1, 1)
+        form_grid.setColumnStretch(3, 2)
+        form_outer.addLayout(form_grid)
 
-        buttons = QHBoxLayout()
-        self.add_button = QPushButton("Thêm lớp")
-        self.add_button.setProperty("variant", "primary")
-        self.delete_button = QPushButton("Xóa")
-        self.delete_button.setProperty("variant", "danger")
-        self.save_button = QPushButton("Lưu thay đổi")
-        self.save_button.setProperty("variant", "primary")
-        self.undo_button = QPushButton("Phục hồi")
-        self.close_button = QPushButton("Đóng")
-
-        self.add_button.setObjectName("addLopButton")
-        self.delete_button.setObjectName("deleteLopButton")
-        self.save_button.setObjectName("saveLopButton")
+        action_row = QHBoxLayout()
+        action_row.addStretch()
+        self.undo_button = QPushButton("Hủy")
         self.undo_button.setObjectName("undoLopButton")
-        self.close_button.setObjectName("closeLopButton")
-
-        self.add_button.clicked.connect(self._start_add)
-        self.delete_button.clicked.connect(self._delete_selected)
-        self.save_button.clicked.connect(self._save)
+        self.undo_button.setProperty("variant", "danger_solid")
         self.undo_button.clicked.connect(self._undo)
+
+        self.save_button = QPushButton("Thêm")
+        self.save_button.setObjectName("saveLopButton")
+        self.save_button.setProperty("variant", "primary")
+        self.save_button.clicked.connect(self._save)
+
+        action_row.addWidget(self.undo_button)
+        action_row.addWidget(self.save_button)
+        form_outer.addLayout(action_row)
+        layout.addWidget(self.form_group)
+
+        # 3. Bottom Table (full info + '...' action column)
+        self.lop_table = QTableWidget(0, len(self.HEADERS))
+        self.lop_table.setObjectName("lopTable")
+        self.lop_table.setHorizontalHeaderLabels(self.HEADERS)
+        self.lop_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.lop_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.lop_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        style_table(self.lop_table, stretch_column=1)
+        layout.addWidget(self.lop_table, 1)
+
+        footer = QHBoxLayout()
+        self.count_label = QLabel("0 lớp")
+        self.count_label.setProperty("muted", True)
+        self.close_button = QPushButton("Đóng")
+        self.close_button.setObjectName("closeLopButton")
         self.close_button.clicked.connect(lambda: self.accept() if self.can_leave() else None)
+        footer.addWidget(self.count_label)
+        footer.addStretch()
+        footer.addWidget(self.close_button)
+        layout.addLayout(footer)
 
-        toolbar = QHBoxLayout()
-        toolbar.addStretch()
-        toolbar.addWidget(self.add_button)
-        layout.addLayout(toolbar)
-        layout.addLayout(body, 1)
-        edit_buttons = QHBoxLayout()
-        for btn in (self.delete_button, self.save_button, self.undo_button):
-            edit_buttons.addWidget(btn)
-        form_layout.addRow(edit_buttons)
-        buttons.addStretch()
-        buttons.addWidget(self.close_button)
-        layout.addLayout(buttons)
-
+        self._reset_to_add_mode()
         self._load_lops()
 
     def _on_malop_changed(self, text: str) -> None:
@@ -111,129 +130,111 @@ class LopManagementDialog(WorkspacePage):
             self.malop_input.setCursorPosition(min(cursor, len(uppercase)))
         self._update_button_states()
 
-    def _load_lops(self, select_malop: str | None = None) -> None:
+    def _load_lops(self) -> None:
         try:
-            self._lops = self._service.find_all()
+            self._all_lops = self._service.find_all()
         except (LopServiceError, PermissionError) as error:
             show_feedback(self, "critical", "Lỗi tải danh sách lớp", str(error))
-            self._lops = []
+            self._all_lops = []
+        self._render_table()
+
+    def _render_table(self) -> None:
+        keyword = self.search_input.text().strip().lower()
+        if keyword:
+            self._lops = [
+                lop
+                for lop in self._all_lops
+                if keyword in lop.malop.lower() or keyword in lop.tenlop.lower()
+            ]
+        else:
+            self._lops = list(self._all_lops)
 
         self.lop_table.blockSignals(True)
         self.lop_table.setRowCount(len(self._lops))
-        target_row = 0 if self._lops else -1
         for row, lop in enumerate(self._lops):
-            if select_malop and lop.malop == select_malop:
-                target_row = row
             for col, value in enumerate((lop.malop, lop.tenlop)):
                 item = QTableWidgetItem(value)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.lop_table.setItem(row, col, item)
-        self.lop_table.resizeColumnsToContents()
+            action_cell = make_action_menu_button(
+                self.lop_table,
+                on_edit=lambda l=lop: self._start_edit(l),
+                on_delete=lambda l=lop: self._delete_lop(l),
+            )
+            self.lop_table.setCellWidget(row, 2, action_cell)
+        self.lop_table.setColumnWidth(2, 72)
+        self.lop_table.clearSelection()
+        self.lop_table.setCurrentCell(-1, -1)
         self.lop_table.blockSignals(False)
+        self.count_label.setText(f"{len(self._lops)} lớp")
 
-        self._is_adding = False
-        if target_row >= 0:
-            self.lop_table.selectRow(target_row)
-            self._populate_from_row(target_row)
-        else:
-            self._clear_form()
-        self._update_button_states()
-
-    def _populate_from_row(self, row: int) -> None:
-        if 0 <= row < len(self._lops):
-            lop = self._lops[row]
-            self._current_malop = lop.malop
-            self.malop_input.setText(lop.malop)
-            self.malop_input.setReadOnly(True)
-            self.tenlop_input.setText(lop.tenlop)
-            self.tenlop_input.setReadOnly(False)
-        else:
-            self._clear_form()
-
-    def _clear_form(self) -> None:
-        self._current_malop = None
+    def _reset_to_add_mode(self) -> None:
+        self._editing_malop = None
+        self.form_group.setTitle("Thêm lớp mới")
+        self.save_button.setText("Thêm")
+        self.malop_input.blockSignals(True)
+        self.tenlop_input.blockSignals(True)
         self.malop_input.clear()
         self.tenlop_input.clear()
-        self.malop_input.setReadOnly(True)
-        self.tenlop_input.setReadOnly(True)
+        self.malop_input.setReadOnly(False)
+        self.tenlop_input.setReadOnly(False)
+        self.malop_input.blockSignals(False)
+        self.tenlop_input.blockSignals(False)
+        self.lop_table.clearSelection()
+        self.lop_table.setCurrentCell(-1, -1)
+        self._update_button_states()
 
-    def _on_selection_changed(self) -> None:
-        if self._is_adding:
-            return
-        row = self.lop_table.currentRow()
-        self._populate_from_row(row)
+    def _start_edit(self, lop: Lop) -> None:
+        self._editing_malop = lop.malop
+        self.form_group.setTitle(f"Chỉnh sửa lớp — {lop.malop}")
+        self.save_button.setText("Xác nhận")
+        self.malop_input.blockSignals(True)
+        self.tenlop_input.blockSignals(True)
+        self.malop_input.setText(lop.malop)
+        self.malop_input.setReadOnly(True)
+        self.tenlop_input.setText(lop.tenlop)
+        self.tenlop_input.setReadOnly(False)
+        self.malop_input.blockSignals(False)
+        self.tenlop_input.blockSignals(False)
+        self.tenlop_input.setFocus()
         self._update_button_states()
 
     def _is_dirty(self) -> bool:
-        if self._is_adding:
-            return True
-        if self._current_malop is None:
-            return False
-        current_lop = next((l for l in self._lops if l.malop == self._current_malop), None)
-        if current_lop is None:
-            return False
-        return self.tenlop_input.text().strip() != current_lop.tenlop
+        if self._editing_malop is not None:
+            current_lop = next((l for l in self._all_lops if l.malop == self._editing_malop), None)
+            if current_lop is None:
+                return False
+            return self.tenlop_input.text().strip() != current_lop.tenlop
+        return bool(self.malop_input.text().strip() or self.tenlop_input.text().strip())
 
     def can_leave(self) -> bool:
         return not self._is_dirty() or confirm_discard(self)
 
     def _update_button_states(self) -> None:
-        has_selection = self._current_malop is not None
-        dirty = self._is_dirty()
-
-        self.add_button.setEnabled(not self._is_adding)
-        self.delete_button.setEnabled(not self._is_adding and has_selection)
-        self.save_button.setEnabled(self._is_adding or dirty)
-        self.undo_button.setEnabled(self._is_adding or dirty)
-
-    def _start_add(self) -> None:
-        self._is_adding = True
-        self._current_malop = None
-        self.lop_table.clearSelection()
-        self.malop_input.setReadOnly(False)
-        self.tenlop_input.setReadOnly(False)
-        self.malop_input.clear()
-        self.tenlop_input.clear()
-        self.malop_input.setFocus()
-        self._update_button_states()
+        is_editing = self._editing_malop is not None
+        self.undo_button.setVisible(is_editing or self._is_dirty())
+        self.save_button.setEnabled(True)
 
     def _undo(self) -> None:
-        if self._is_adding:
-            self._is_adding = False
-            if self._lops:
-                self.lop_table.selectRow(0)
-                self._populate_from_row(0)
-            else:
-                self._clear_form()
-        else:
-            row = self.lop_table.currentRow()
-            self._populate_from_row(row)
-        self._update_button_states()
+        self._reset_to_add_mode()
 
     def _save(self) -> None:
         malop = self.malop_input.text().strip().upper()
         tenlop = self.tenlop_input.text().strip()
         try:
-            if self._is_adding:
+            if self._editing_malop is None:
                 self._service.create(malop, tenlop)
                 show_feedback(self, "information", "Thành công", f"Đã thêm lớp '{malop}'.")
             else:
-                if not self._current_malop:
-                    return
-                self._service.update(self._current_malop, tenlop)
-                show_feedback(self, "information", "Thành công", f"Đã cập nhật lớp '{self._current_malop}'.")
-                malop = self._current_malop
+                self._service.update(self._editing_malop, tenlop)
+                show_feedback(self, "information", "Thành công", f"Đã cập nhật lớp '{self._editing_malop}'.")
         except (LopServiceError, PermissionError) as error:
             show_feedback(self, "warning", "Không thể lưu lớp", str(error))
             return
-        self._load_lops(select_malop=malop)
+        self._reset_to_add_mode()
+        self._load_lops()
 
-    def _delete_selected(self) -> None:
-        if not self._current_malop:
-            return
-        lop = next((l for l in self._lops if l.malop == self._current_malop), None)
-        if not lop:
-            return
+    def _delete_lop(self, lop: Lop) -> None:
         answer = QMessageBox.question(
             self,
             "Xác nhận xóa lớp",
@@ -249,5 +250,6 @@ class LopManagementDialog(WorkspacePage):
         except (LopServiceError, PermissionError) as error:
             show_feedback(self, "warning", "Không thể xóa lớp", str(error))
             return
+        if self._editing_malop == lop.malop:
+            self._reset_to_add_mode()
         self._load_lops()
-

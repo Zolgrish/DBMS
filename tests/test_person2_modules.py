@@ -197,6 +197,11 @@ class SinhvienServiceTests(_SessionTestCase):
         with self.assertRaisesRegex(SinhvienServiceError, "Login đã tồn tại"):
             self.service.create("SV00000010", "Lê Văn", "Cường", "CNTT01")
 
+    def test_create_student_rejects_nghihoc_true(self) -> None:
+        with self.assertRaises(SinhvienServiceError):
+            self.service.create("SV00000010", "Lê", "Cường", "CNTT01", nghihoc=True)
+        self.sv_repo.create.assert_not_called()
+
     def test_validate_ngaysinh_and_required_names(self) -> None:
         future_date = date.today() + timedelta(days=1)
         with self.assertRaises(SinhvienServiceError):
