@@ -26,6 +26,8 @@ from app.ui.lecturer_dashboard import LecturerDashboard
 from app.ui.lop_management import LopManagementDialog
 from app.ui.monhoc_management import MonhocManagementDialog
 from app.ui.sinhvien_management import SinhvienManagementDialog
+from app.ui.student_portal import StudentGradesDialog
+from app.ui.styles import DIALOG_STYLE
 from app.utils import session
 
 APP = QApplication.instance() or QApplication([])
@@ -260,6 +262,30 @@ class DiemServiceTests(_SessionTestCase):
 
 
 class Person2UiTests(_SessionTestCase):
+    def test_shared_dialog_style_makes_locked_controls_visibly_disabled(self) -> None:
+        for selector in (
+            "QLineEdit:read-only",
+            "QComboBox:disabled",
+            "QDateEdit:disabled",
+            "QCheckBox:disabled",
+            "QPushButton:disabled",
+        ):
+            self.assertIn(selector, DIALOG_STYLE)
+
+    def test_student_grades_dialog_shows_subject_credits(self) -> None:
+        portal_svc = Mock()
+        portal_svc.get_student_own_grades.return_value = [
+            {"mamh": "CSDL1", "tenmh": "Cơ sở dữ liệu", "tinchi": 4, "lan": 1, "diem": 8.0}
+        ]
+
+        dialog = StudentGradesDialog(portal_service=portal_svc)
+        self.addCleanup(dialog.close)
+
+        self.assertEqual(dialog.HEADERS, ("Mã môn học", "Tên môn học", "Tín chỉ", "Lần thi", "Điểm"))
+        self.assertEqual(dialog.table.item(0, 2).text(), "4")
+        self.assertEqual(dialog.table.item(0, 3).text(), "1")
+        self.assertEqual(dialog.table.item(0, 4).text(), "8")
+
     def test_dialogs_and_dashboard_wiring(self) -> None:
         lop_svc = Mock()
         lop_svc.find_all.return_value = [Lop("CNTT01", "Công nghệ thông tin 1")]

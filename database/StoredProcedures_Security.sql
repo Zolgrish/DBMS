@@ -548,7 +548,7 @@ BEGIN
         THROW 52023, 'Database User does not identify a real Sinhvien.MASV.', 1;
     -- Static, same-owner ownership chain crosses Student's dbo data DENY.
     -- Raw attempts only; no final-score aggregation or absence convention.
-    SELECT d.MAMH,m.TENMH,d.LAN,d.DIEM
+    SELECT d.MAMH,m.TENMH,(m.SoTCLT+m.SoTCTH) AS TINCHI,d.LAN,d.DIEM
     FROM dbo.Diem d JOIN dbo.Monhoc m ON m.MAMH=d.MAMH
     JOIN dbo.Sinhvien s ON s.MASV=d.MASV
     WHERE d.MASV=@Student AND s.NGHIHOC=0

@@ -4,8 +4,26 @@ from PySide6.QtGui import QPageLayout, QPageSize, QTextDocument
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
 from PySide6.QtWidgets import (QComboBox, QDateEdit, QDialog, QFormLayout, QHBoxLayout,
     QMessageBox, QPushButton, QTextBrowser, QVBoxLayout, QFileDialog)
-from app.services.reporting_service import ReportingService, ReportingError, TITLES, render_report
+from app.services.reporting_service import (
+    ReportingService,
+    ReportingError,
+    TITLES,
+    export_report_xlsx,
+    render_report,
+)
 from app.ui.styles import DIALOG_STYLE
+
+
+REPORTING_STYLE = DIALOG_STYLE + """
+    QDateEdit {
+        color: #19324d; background: #ffffff; border: 1px solid #aebfd2;
+        border-radius: 7px; min-height: 34px; padding: 3px 9px; font-size: 14px;
+    }
+    QDateEdit:focus { border: 2px solid #1769aa; }
+    QComboBox:disabled, QDateEdit:disabled {
+        color: #718096; background: #dfe5ec; border-color: #c2ccd7;
+    }
+"""
 
 
 class ReportingDialog(QDialog):
@@ -15,7 +33,7 @@ class ReportingDialog(QDialog):
         self.report = None
         self.setWindowTitle('Báo cáo / In ấn')
         self.resize(1000, 740)
-        self.setStyleSheet(DIALOG_STYLE)
+        self.setStyleSheet(REPORTING_STYLE)
         layout = QVBoxLayout(self)
         form = QFormLayout()
         self.kind, self.classes, self.subjects, self.students, self.attempt = [QComboBox() for _ in range(5)]
@@ -35,8 +53,10 @@ class ReportingDialog(QDialog):
         self.generate = QPushButton('Tạo báo cáo')
         self.print_button = QPushButton('Xem trước / In')
         self.pdf_button = QPushButton('Xuất PDF')
+        self.excel_button = QPushButton('Xuất Excel')
+        self.excel_button.setObjectName('exportExcelButton')
         close = QPushButton('Đóng')
-        for button in (self.generate,self.print_button,self.pdf_button,close):
+        for button in (self.generate,self.print_button,self.pdf_button,self.excel_button,close):
             buttons.addWidget(button)
         layout.addLayout(buttons)
         self.preview = QTextBrowser()
@@ -47,6 +67,7 @@ class ReportingDialog(QDialog):
         self.generate.clicked.connect(self.build)
         self.print_button.clicked.connect(self.print_preview)
         self.pdf_button.clicked.connect(self.export_pdf)
+        self.excel_button.clicked.connect(self.export_excel)
         close.clicked.connect(self.accept)
         self.kind.currentIndexChanged.connect(self.changed)
         self.classes.currentIndexChanged.connect(self.class_changed)
@@ -66,6 +87,7 @@ class ReportingDialog(QDialog):
         self.report = None
         self.print_button.setEnabled(False)
         self.pdf_button.setEnabled(False)
+        self.excel_button.setEnabled(False)
         self.preview.setPlainText('Chọn tham số rồi nhấn Tạo báo cáo.')
 
     def class_changed(self, *_):
@@ -110,6 +132,7 @@ class ReportingDialog(QDialog):
         self.preview.setHtml(render_report(report))
         self.print_button.setEnabled(True)
         self.pdf_button.setEnabled(True)
+        self.excel_button.setEnabled(True)
 
     def printer(self):
         printer = QPrinter(QPrinter.PrinterMode.HighResolution)
@@ -144,3 +167,22 @@ class ReportingDialog(QDialog):
             printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
             printer.setOutputFileName(path)
             self.print_document(printer)
+
+    def export_excel(self):
+        if self.report is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(self,'Xuất báo cáo Excel','','Excel Workbook (*.xlsx)')
+        if not path:
+            return
+        if not path.lower().endswith('.xlsx'):
+            path += '.xlsx'
+        try:
+            export_report_xlsx(self.report, path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(
+                self,
+                'Không xuất được Excel',
+                f'Không thể ghi file Excel. Kiểm tra đường dẫn/quyền ghi rồi thử lại.\n\n{error}',
+            )
+            return
+        QMessageBox.information(self, 'Xuất Excel thành công', f'Đã lưu báo cáo Excel tại:\n{path}')

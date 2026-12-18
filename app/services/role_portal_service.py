@@ -149,8 +149,9 @@ class RolePortalService:
             {
                 "mamh": str(r[0]).strip(),
                 "tenmh": str(r[1]).strip(),
-                "lan": int(r[2]),
-                "diem": float(r[3]) if r[3] is not None else None,
+                "tinchi": int(r[2]),
+                "lan": int(r[3]),
+                "diem": float(r[4]) if r[4] is not None else None,
             }
             for r in rows
         ]

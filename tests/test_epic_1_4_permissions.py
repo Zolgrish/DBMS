@@ -370,28 +370,16 @@ class Epic14PermissionsTests(unittest.TestCase):
                 None,
                 True,
                 login_name="different-dashboard-user",
-            ),
-            score_service=score_service,
+            )
         )
         buttons = [button.text() for button in dashboard.findChildren(QPushButton)]
-        self.assertIn("Xem điểm", buttons)
+        self.assertNotIn("Xem điểm", buttons)
+        self.assertIn("Bảng điểm cá nhân", buttons)
         self.assertNotIn("Quản lý tài khoản", buttons)
         self.assertNotIn("Quản lý giảng viên", buttons)
         self.assertEqual(score_service.own_masv(), "SV00000003")
         with self.assertRaises(TypeError):
             score_service.own_masv("SV99999999")
-
-        with (
-            patch.object(score_service, "own_masv", wraps=score_service.own_masv) as own_masv,
-            patch.object(QMessageBox, "information") as information,
-        ):
-            next(
-                button
-                for button in dashboard.findChildren(QPushButton)
-                if button.text() == "Xem điểm"
-            ).click()
-            own_masv.assert_called_once_with()
-            information.assert_called_once()
         dashboard.close()
 
 

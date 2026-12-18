@@ -92,7 +92,7 @@ class StudentProfileDialog(QDialog):
 
 
 class StudentGradesDialog(QDialog):
-    HEADERS = ("Mã môn học", "Tên môn học", "Lần thi", "Điểm")
+    HEADERS = ("Mã môn học", "Tên môn học", "Tín chỉ", "Lần thi", "Điểm")
 
     def __init__(self, portal_service: RolePortalService | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -122,7 +122,7 @@ class StudentGradesDialog(QDialog):
         self.table.setRowCount(len(grades))
         for r_idx, g in enumerate(grades):
             diem_str = "Vắng" if g["diem"] is None else f"{g['diem']:g}"
-            for c_idx, val in enumerate((g["mamh"], g["tenmh"], str(g["lan"]), diem_str)):
+            for c_idx, val in enumerate((g["mamh"], g["tenmh"], str(g["tinchi"]), str(g["lan"]), diem_str)):
                 cell = QTableWidgetItem(val)
                 cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 if c_idx >= 2:

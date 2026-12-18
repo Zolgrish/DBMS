@@ -59,3 +59,10 @@ Mỗi ô điểm dùng `MAX` giữa hai lần thi. Số môn thay đổi nên re
 
 Màn hình Student không được tái sử dụng report quản trị bằng cách truyền MASV tùy ý. Phải dùng SP student-specific trong spec security để chỉ trả dữ liệu của principal hiện tại.
 
+## Export
+
+- Preview, Print, PDF và Excel phải dùng cùng một `Report` payload đã được SQL Server lọc theo principal hiện tại; không query lại bằng đường riêng chỉ dành cho export.
+- Excel xuất file `.xlsx` cho cả 5 nhóm báo cáo, giữ title/subtitle/header/rows/footer hiện tại.
+- Workbook cần freeze header, auto-filter và độ rộng cột dễ đọc; report tổng kết vẫn hỗ trợ số cột môn học động.
+- Text bắt đầu bằng `=`, `+`, `-`, `@` phải được ghi literal để tránh spreadsheet formula injection.
+

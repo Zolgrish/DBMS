@@ -859,6 +859,7 @@ class SqlOwnershipContractTests(unittest.TestCase):
         self.assertIn("dbo.Sinhvien WHERE MASV=@User", identity)
         own = source.split("CREATE PROCEDURE dbo.sp_SinhVien_XemDiem", 1)[1].split("\nGO", 1)[0]
         self.assertIn("ISNULL(IS_ROLEMEMBER(N'QLDSV_GIANGVIEN'),-1)<>0", own)
+        self.assertRegex(own, r"m\.SoTCLT\s*\+\s*m\.SoTCTH")
         for token in ("member_principal_id=DATABASE_PRINCIPAL_ID(@Student)",
                       "r.name=N'QLDSV_SINHVIEN'", "r.type='R'",
                       "r.owning_principal_id=DATABASE_PRINCIPAL_ID(N'dbo')"):

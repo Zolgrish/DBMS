@@ -4,6 +4,10 @@ from datetime import date
 from decimal import Decimal
 from html import escape
 import pyodbc
+from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from app.repositories.reporting_repository import ReportingRepository
 from app.utils import session
 
@@ -19,6 +23,83 @@ class Report:
     footer: str = ''
     subtitle: str = ''
     landscape: bool = False
+
+
+def _excel_safe_value(value):
+    """Keep user-controlled text literal when Excel opens the workbook."""
+    if isinstance(value, str):
+        value = ILLEGAL_CHARACTERS_RE.sub('', value)
+        if value.startswith(('=', '+', '-', '@')):
+            return "'" + value
+    return value
+
+
+def export_report_xlsx(report: Report, path: str) -> None:
+    """Export the already-authorized Report payload to a formatted XLSX workbook."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = 'Báo cáo'
+    sheet.sheet_view.showGridLines = False
+
+    column_count = max(1, len(report.headers))
+    last_column = get_column_letter(column_count)
+
+    sheet['A1'] = _excel_safe_value(report.title)
+    sheet['A1'].font = Font(size=16, bold=True)
+    sheet['A1'].alignment = Alignment(vertical='center')
+    if column_count > 1:
+        sheet.merge_cells(f'A1:{last_column}1')
+
+    sheet['A2'] = _excel_safe_value(report.subtitle)
+    sheet['A2'].alignment = Alignment(wrap_text=True, vertical='top')
+    if column_count > 1:
+        sheet.merge_cells(f'A2:{last_column}2')
+
+    header_row = 4
+    data_start_row = 5
+    header_fill = PatternFill(fill_type='solid', fgColor='DCE6F1')
+    thin = Side(style='thin', color='AAB7C4')
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    for column, header in enumerate(report.headers, 1):
+        cell = sheet.cell(header_row, column, _excel_safe_value(header))
+        cell.font = Font(bold=True)
+        cell.fill = header_fill
+        cell.border = border
+        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+    for row_index, row in enumerate(report.rows, data_start_row):
+        for column, value in enumerate(row, 1):
+            cell = sheet.cell(row_index, column, _excel_safe_value(value))
+            cell.border = border
+            cell.alignment = Alignment(vertical='top', wrap_text=True)
+
+    footer_row = data_start_row + len(report.rows) + 1
+    if report.footer:
+        sheet.cell(footer_row, 1, _excel_safe_value(report.footer))
+        sheet.cell(footer_row, 1).font = Font(italic=True)
+        sheet.cell(footer_row, 1).alignment = Alignment(wrap_text=True)
+        if column_count > 1:
+            sheet.merge_cells(start_row=footer_row, start_column=1, end_row=footer_row, end_column=column_count)
+
+    filter_end_row = max(header_row, data_start_row + len(report.rows) - 1)
+    if report.headers:
+        sheet.auto_filter.ref = f'A{header_row}:{last_column}{filter_end_row}'
+    sheet.freeze_panes = f'A{data_start_row}'
+
+    for column in range(1, column_count + 1):
+        values = [report.headers[column - 1] if column <= len(report.headers) else '']
+        values.extend(row[column - 1] for row in report.rows if column <= len(row))
+        width = max((len(str(value)) for value in values if value is not None), default=0) + 2
+        sheet.column_dimensions[get_column_letter(column)].width = min(max(width, 10), 40)
+
+    sheet.page_setup.orientation = 'landscape' if report.landscape else 'portrait'
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.print_title_rows = f'{header_row}:{header_row}'
+
+    workbook.save(path)
 
 
 def weighted_average(items):

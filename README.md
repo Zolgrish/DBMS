@@ -77,6 +77,8 @@ The reporting module contains five report groups:
 
 Admin can report across the system. Lecturer reports are restricted by the current lecturer's `PhanCong` rows before aggregation, weighted-average calculation, classification, or dynamic pivoting is performed. Students do not use the administrative reporting module.
 
+Generated reports can be previewed/printed, exported to PDF, or exported to `.xlsx`. Excel export reuses the same already-authorized `Report` payload as Preview/PDF, including title, subtitle, headers, rows, and footer; it does not run a separate broader data query.
+
 ## Database Model
 
 The five core tables are:
@@ -107,6 +109,7 @@ Python dependencies are defined in `requirements.txt`:
 PySide6>=6.8,<7
 pyodbc>=5,<6
 python-dotenv>=1,<2
+openpyxl>=3.1,<4
 ```
 
 ## Quick Start

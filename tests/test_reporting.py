@@ -1,5 +1,8 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from decimal import Decimal
+from app.services import reporting_service
 from app.services.reporting_service import weighted_average, classification, render_report, Report
 from app.services.reporting_service import ReportingService
 from app.models.user import User
@@ -8,6 +11,47 @@ from unittest.mock import Mock
 
 
 class ReportingTests(unittest.TestCase):
+    def test_excel_export_preserves_report_payload_and_formula_text_as_literal(self):
+        self.assertTrue(
+            hasattr(reporting_service, 'export_report_xlsx'),
+            'reporting_service.export_report_xlsx is required',
+        )
+        from openpyxl import load_workbook
+
+        report = Report(
+            'Danh sách sinh viên',
+            ['STT', 'Mã SV', 'Họ tên'],
+            [[1, 'SV00000001', '=HYPERLINK("https://example.invalid","name")']],
+            footer='Tổng số sinh viên: 1',
+            subtitle='Lớp: CNTT01 | Ngày in: 04/12/2026',
+        )
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'students.xlsx'
+            reporting_service.export_report_xlsx(report, str(path))
+            workbook = load_workbook(path, data_only=False)
+            sheet = workbook.active
+
+            self.assertEqual(sheet['A1'].value, report.title)
+            self.assertEqual(sheet['A2'].value, report.subtitle)
+            self.assertEqual([sheet.cell(4, col).value for col in range(1, 4)], report.headers)
+            self.assertEqual(sheet['A5'].value, 1)
+            self.assertEqual(sheet['B5'].value, 'SV00000001')
+            self.assertEqual(sheet['C5'].value, "'=HYPERLINK(\"https://example.invalid\",\"name\")")
+            self.assertEqual(sheet['A7'].value, report.footer)
+            self.assertEqual(sheet.freeze_panes, 'A5')
+            self.assertEqual(sheet.auto_filter.ref, 'A4:C5')
+
+    def test_excel_export_removes_invalid_xml_control_characters(self):
+        self.assertTrue(hasattr(reporting_service, 'export_report_xlsx'))
+        from openpyxl import load_workbook
+
+        report = Report('Test', ['Ghi chú'], [['Hợp lệ\x00vẫn đọc được']])
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'control-char.xlsx'
+            reporting_service.export_report_xlsx(report, str(path))
+            sheet = load_workbook(path).active
+            self.assertEqual(sheet['A5'].value, 'Hợp lệvẫn đọc được')
+
     def test_credit_weighted_average_excludes_missing_and_zero_credits(self):
         self.assertEqual(weighted_average([(8, 3), (6, 2), (None, 4), (10, 0)]), Decimal('7.2'))
         self.assertIsNone(weighted_average([(None, 3), (8, 0)]))
@@ -70,6 +114,43 @@ class ReportingUiTests(unittest.TestCase):
             self.assertFalse(dialog.print_button.isEnabled())
             self.assertFalse(dialog.pdf_button.isEnabled())
         finally: dialog.close()
+
+    def test_unused_report_parameters_are_visually_disabled(self):
+        from app.ui.reporting import ReportingDialog
+        service=Mock()
+        service.options.return_value=[[('C1','Class')],[('C1','M1','Subject')],[('C1','SV00000001','Student')]]
+        dialog=ReportingDialog(service)
+        try:
+            self.assertFalse(dialog.subjects.isEnabled())
+            self.assertFalse(dialog.attempt.isEnabled())
+            self.assertFalse(dialog.students.isEnabled())
+            self.assertFalse(dialog.exam_date.isEnabled())
+            self.assertIn('QComboBox:disabled', dialog.styleSheet())
+            self.assertIn('QDateEdit:disabled', dialog.styleSheet())
+
+            dialog.kind.setCurrentIndex(1)  # Danh sách thi hết môn
+            self.assertTrue(dialog.subjects.isEnabled())
+            self.assertTrue(dialog.attempt.isEnabled())
+            self.assertTrue(dialog.exam_date.isEnabled())
+            self.assertFalse(dialog.students.isEnabled())
+        finally:
+            dialog.close()
+
+    def test_excel_button_follows_report_lifecycle(self):
+        from app.ui.reporting import ReportingDialog
+        service=Mock()
+        service.options.return_value=[[('C1','Class')],[('C1','M1','Subject')],[('C1','SV00000001','Student')]]
+        service.build.return_value=Report('Test',['ID'],[['SV00000001']])
+        dialog=ReportingDialog(service)
+        try:
+            self.assertTrue(hasattr(dialog, 'excel_button'), 'ReportingDialog.excel_button is required')
+            self.assertFalse(dialog.excel_button.isEnabled())
+            dialog.build()
+            self.assertTrue(dialog.excel_button.isEnabled())
+            dialog.kind.setCurrentIndex(1)
+            self.assertFalse(dialog.excel_button.isEnabled())
+        finally:
+            dialog.close()
 
     def test_build_uses_names_without_repeating_codes_in_subtitle(self):
         from app.ui.reporting import ReportingDialog

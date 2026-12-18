@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDateEdit,
     QDialog,
-    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -149,16 +148,6 @@ class SinhvienManagementDialog(QDialog):
         self.ghichu_input.setObjectName("svGhichuInput")
         self.ghichu_input.textChanged.connect(self._update_button_states)
 
-        hinh_row = QHBoxLayout()
-        self.hinh_input = QLineEdit()
-        self.hinh_input.setObjectName("svHinhInput")
-        self.hinh_input.setMaxLength(1000)
-        self.hinh_input.textChanged.connect(self._update_button_states)
-        self.browse_hinh_btn = QPushButton("Chọn ảnh...")
-        self.browse_hinh_btn.clicked.connect(self._browse_image)
-        hinh_row.addWidget(self.hinh_input)
-        hinh_row.addWidget(self.browse_hinh_btn)
-
         self.nghihoc_check = QCheckBox("Đã nghỉ học")
         self.nghihoc_check.setObjectName("svNghihocCheck")
         self.nghihoc_check.stateChanged.connect(self._update_button_states)
@@ -166,7 +155,6 @@ class SinhvienManagementDialog(QDialog):
         right_form.addRow("Nơi sinh", self.noisinh_input)
         right_form.addRow("Địa chỉ", self.diachi_input)
         right_form.addRow("Ghi chú", self.ghichu_input)
-        right_form.addRow("Hình ảnh", hinh_row)
         right_form.addRow("Trạng thái", self.nghihoc_check)
 
         form_outer.addLayout(left_form, 1)
@@ -222,16 +210,6 @@ class SinhvienManagementDialog(QDialog):
             idx = self.lop_combo.findData(current_malop)
             if idx >= 0:
                 self.lop_combo.setCurrentIndex(idx)
-
-    def _browse_image(self) -> None:
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Chọn ảnh sinh viên",
-            "",
-            "Image Files (*.png *.jpg *.jpeg *.bmp *.gif);;All Files (*)",
-        )
-        if file_path:
-            self.hinh_input.setText(file_path)
 
     def _load_lops(self) -> None:
         try:
@@ -319,8 +297,6 @@ class SinhvienManagementDialog(QDialog):
         self.noisinh_input.setReadOnly(not editable)
         self.diachi_input.setReadOnly(not editable)
         self.ghichu_input.setReadOnly(not editable)
-        self.hinh_input.setReadOnly(not editable)
-        self.browse_hinh_btn.setEnabled(editable)
         self.nghihoc_check.setEnabled(editable)
 
     def _populate_from_row(self, row: int) -> None:
@@ -348,7 +324,6 @@ class SinhvienManagementDialog(QDialog):
             self.noisinh_input.setText(sv.noisinh or "")
             self.diachi_input.setText(sv.diachi or "")
             self.ghichu_input.setText(sv.ghichu or "")
-            self.hinh_input.setText(sv.hinh or "")
             self.nghihoc_check.setChecked(sv.nghihoc)
             self._set_form_editable(True, masv_editable=False)
         else:
@@ -362,7 +337,6 @@ class SinhvienManagementDialog(QDialog):
         self.noisinh_input.clear()
         self.diachi_input.clear()
         self.ghichu_input.clear()
-        self.hinh_input.clear()
         self.phai_combo.setCurrentIndex(0)
         self.ngaysinh_input.setDate(QDate(2004, 1, 1))
         self.nghihoc_check.setChecked(False)
@@ -398,7 +372,6 @@ class SinhvienManagementDialog(QDialog):
             or self.noisinh_input.text().strip() != (sv.noisinh or "")
             or self.diachi_input.text().strip() != (sv.diachi or "")
             or self.ghichu_input.text().strip() != (sv.ghichu or "")
-            or self.hinh_input.text().strip() != (sv.hinh or "")
             or self.nghihoc_check.isChecked() != sv.nghihoc
         )
 
@@ -425,7 +398,6 @@ class SinhvienManagementDialog(QDialog):
         self.noisinh_input.clear()
         self.diachi_input.clear()
         self.ghichu_input.clear()
-        self.hinh_input.clear()
         self.phai_combo.setCurrentIndex(0)
         self.ngaysinh_input.setDate(QDate(2004, 1, 1))
         self.nghihoc_check.setChecked(False)
@@ -459,7 +431,6 @@ class SinhvienManagementDialog(QDialog):
         noisinh = self.noisinh_input.text().strip()
         diachi = self.diachi_input.text().strip()
         ghichu = self.ghichu_input.text().strip()
-        hinh = self.hinh_input.text().strip()
         nghihoc = self.nghihoc_check.isChecked()
 
         try:
@@ -475,7 +446,7 @@ class SinhvienManagementDialog(QDialog):
                     diachi=diachi,
                     ghichu=ghichu,
                     nghihoc=nghihoc,
-                    hinh=hinh,
+                    hinh=None,
                 )
                 if warning:
                     QMessageBox.warning(self, "Lưu ý tài khoản tự động", warning)
@@ -489,6 +460,7 @@ class SinhvienManagementDialog(QDialog):
                 if not self._current_masv:
                     return
                 masv = self._current_masv
+                current = next((sv for sv in self._students if sv.masv == masv), None)
                 self._service.update(
                     masv=masv,
                     ho=ho,
@@ -500,7 +472,7 @@ class SinhvienManagementDialog(QDialog):
                     diachi=diachi,
                     ghichu=ghichu,
                     nghihoc=nghihoc,
-                    hinh=hinh,
+                    hinh=current.hinh if current else None,
                 )
                 QMessageBox.information(self, "Thành công", f"Đã cập nhật sinh viên '{masv}'.")
         except (SinhvienServiceError, PermissionError) as error:
