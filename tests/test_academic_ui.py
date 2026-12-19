@@ -305,3 +305,33 @@ class AcademicUiTests(unittest.TestCase):
         QTest.keyClicks(le, "2752004")
         self.assertEqual(dialog.ngaysinh_input.text(), "27/05/2004")
         self.assertEqual(dialog.ngaysinh_input.date_value(), date(2004, 5, 27))
+
+    def test_admin_grading_shows_assignment_status_without_blocking_unassigned(self):
+        self.diem.get_lops_for_grading.return_value = [Lop("CNTT01", "CNTT 1")]
+        self.diem.get_monhocs_for_grading.return_value = [
+            Monhoc("CSDL1", "Cơ sở dữ liệu", 3, 1),
+            Monhoc("KTL01", "Kinh tế lượng", 3, 0),
+        ]
+        portal = Mock()
+        portal.find_all_phancong.return_value = [
+            {
+                "magv": "GV00000003",
+                "hoten_gv": "Lê Hoàng Minh",
+                "malop": "CNTT01",
+                "tenlop": "CNTT 1",
+                "mamh": "CSDL1",
+                "tenmh": "Cơ sở dữ liệu",
+            }
+        ]
+        dialog = DiemManagementDialog(self.diem, portal_service=portal)
+        self.addCleanup(dialog.close)
+
+        self.assertEqual(dialog.monhoc_combo.count(), 2)
+        self.assertIn("GV: Lê Hoàng Minh", dialog.monhoc_combo.itemText(0))
+        self.assertIn("Chưa phân công GV", dialog.monhoc_combo.itemText(1))
+        self.assertFalse(dialog.assignment_status_label.isHidden())
+        self.assertIn("Lê Hoàng Minh (GV00000003)", dialog.assignment_status_label.text())
+
+        dialog.monhoc_combo.setCurrentIndex(1)
+        self.assertIn("chưa phân công giảng viên", dialog.assignment_status_label.text().lower())
+        self.assertTrue(dialog.start_button.isEnabled())
