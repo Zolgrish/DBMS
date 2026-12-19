@@ -356,6 +356,10 @@ class LecturerManagementDialog(WorkspacePage):
     def can_leave(self) -> bool:
         return not self._is_dirty() or confirm_discard(self)
 
+    def refresh_after_undo(self) -> None:
+        self._editing_magv = None
+        self._load_lecturers()
+
     def _update_button_states(self) -> None:
         is_editing = self._editing_magv is not None
         self.undo_button.setVisible(is_editing or self._is_dirty())

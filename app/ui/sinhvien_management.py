@@ -30,7 +30,6 @@ from app.models.lop import Lop
 from app.models.sinhvien import Sinhvien
 from app.services.lop_service import LopService, LopServiceError
 from app.services.sinhvien_service import SinhvienService, SinhvienServiceError
-from app.ui.lop_management import LopManagementDialog
 from app.ui.styles import (
     DIALOG_STYLE,
     WorkspacePage,
@@ -369,6 +368,7 @@ class DateInput(QWidget):
 
 
 class SinhvienManagementDialog(WorkspacePage):
+    navigate_requested = Signal(str)
     HEADERS = (
         "Mã SV",
         "Họ",
@@ -395,6 +395,7 @@ class SinhvienManagementDialog(WorkspacePage):
         self._lops: list[Lop] = []
         self._students: list[Sinhvien] = []
         self._editing_masv: str | None = None
+        self._editing_student: Sinhvien | None = None
         self._show_all_mode = False
 
         self.setWindowTitle("Quản lý Sinh viên")
@@ -536,7 +537,7 @@ class SinhvienManagementDialog(WorkspacePage):
         action_row.addWidget(self.nghihoc_check)
         action_row.addStretch()
 
-        self.undo_button = QPushButton("Hủy")
+        self.undo_button = QPushButton("Hủy chỉnh sửa")
         self.undo_button.setObjectName("undoSvButton")
         self.undo_button.setProperty("variant", "danger_solid")
         self.undo_button.clicked.connect(self._undo)
@@ -585,19 +586,9 @@ class SinhvienManagementDialog(WorkspacePage):
         self._update_button_states()
 
     def _open_lop_management(self) -> None:
-        current_malop = self.lop_combo.currentData()
-        dialog = LopManagementDialog(lop_service=self._lop_service, parent=self)
-        try:
-            dialog.exec()
-        finally:
-            dialog.deleteLater()
-        self._load_lops()
-        if current_malop:
-            idx = self.lop_combo.findData(current_malop)
-            if idx >= 0:
-                self.lop_combo.setCurrentIndex(idx)
+        self.navigate_requested.emit("Quản lý lớp")
 
-    def _load_lops(self) -> None:
+    def _load_lops(self, select_malop: str | None = None) -> None:
         try:
             self._lops = self._lop_service.find_all()
         except (LopServiceError, PermissionError) as error:
@@ -625,11 +616,18 @@ class SinhvienManagementDialog(WorkspacePage):
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self.form_lop_combo.setCompleter(completer)
+        if select_malop:
+            index = self.lop_combo.findData(select_malop)
+            if index >= 0:
+                self.lop_combo.setCurrentIndex(index)
         self.lop_combo.blockSignals(False)
         self.form_lop_combo.blockSignals(False)
 
         self._load_students()
         self._reset_to_add_mode()
+
+    def refresh_after_undo(self) -> None:
+        self._load_lops(self._selected_filter_malop())
 
     def _on_lop_changed(self) -> None:
         self._show_all_mode = False
@@ -726,6 +724,7 @@ class SinhvienManagementDialog(WorkspacePage):
 
     def _reset_to_add_mode(self) -> None:
         self._editing_masv = None
+        self._editing_student = None
         self.form_group.setTitle("Thêm sinh viên mới")
         self.save_button.setText("Thêm")
 
@@ -770,6 +769,7 @@ class SinhvienManagementDialog(WorkspacePage):
 
     def _start_edit(self, sv: Sinhvien) -> None:
         self._editing_masv = sv.masv
+        self._editing_student = sv
         self.form_group.setTitle(f"Chỉnh sửa sinh viên — {sv.masv}")
         self.save_button.setText("Xác nhận")
 
@@ -811,7 +811,7 @@ class SinhvienManagementDialog(WorkspacePage):
 
     def _is_dirty(self) -> bool:
         if self._editing_masv is not None:
-            sv = next((s for s in self._students if s.masv == self._editing_masv), None)
+            sv = self._editing_student
             if sv is None:
                 return False
             sv_date_str = (
@@ -908,7 +908,7 @@ class SinhvienManagementDialog(WorkspacePage):
                     diachi=diachi,
                     ghichu=ghichu,
                     nghihoc=nghihoc,
-                    hinh=None,
+                    hinh=self._editing_student.hinh if self._editing_student else None,
                 )
                 show_feedback(self, "information", "Thành công", f"Đã cập nhật sinh viên '{masv}'.")
         except (SinhvienServiceError, PermissionError) as error:

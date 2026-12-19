@@ -5,6 +5,7 @@ import pyodbc
 from app.models.monhoc import Monhoc
 from app.repositories.monhoc_repository import MonhocRepository
 from app.services.authorization import require_admin
+from app.services import undo_service
 from app.utils import session
 
 
@@ -15,6 +16,7 @@ class MonhocServiceError(Exception):
 class MonhocService:
     def __init__(self, monhoc_repository: MonhocRepository | None = None) -> None:
         self._monhocs = monhoc_repository or MonhocRepository()
+        self._write = undo_service.sql_writer(self._monhocs, MonhocRepository)
 
     def find_all(self) -> list[Monhoc]:
         require_admin()
@@ -33,7 +35,7 @@ class MonhocService:
                 raise MonhocServiceError(f"Tên môn học '{tenmh}' đã tồn tại.")
             self._monhocs.create(mamh, tenmh, sotclt, sotcth)
 
-        self._execute(_op)
+        self._execute(self._write, "Monhoc", "INSERT", [(mamh,)], _op)
 
     def update(self, mamh: str, tenmh: str, sotclt: int, sotcth: int) -> None:
         require_admin()
@@ -48,7 +50,7 @@ class MonhocService:
                 raise MonhocServiceError(f"Tên môn học '{tenmh}' đã tồn tại.")
             self._monhocs.update(mamh, tenmh, sotclt, sotcth)
 
-        self._execute(_op)
+        self._execute(self._write, "Monhoc", "UPDATE", [(mamh,)], _op)
 
     def delete(self, mamh: str) -> None:
         require_admin()
@@ -67,7 +69,7 @@ class MonhocService:
                 )
             self._monhocs.delete(mamh)
 
-        self._execute(_op)
+        self._execute(self._write, "Monhoc", "DELETE", [(mamh,)], _op)
 
     @staticmethod
     def _utf16_length(value: str) -> int:

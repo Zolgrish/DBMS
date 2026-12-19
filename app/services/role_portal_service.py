@@ -6,6 +6,7 @@ import pyodbc
 
 from app.repositories.role_portal_repository import RolePortalRepository
 from app.services.authorization import require_admin, require_lecturer_magv, require_student_masv
+from app.services import undo_service
 from app.utils import session
 
 
@@ -29,6 +30,7 @@ class RolePortalService:
 
     def __init__(self, repository: RolePortalRepository | None = None) -> None:
         self._repo = repository or RolePortalRepository()
+        self._write = undo_service.sql_writer(self._repo, RolePortalRepository)
 
     # --- Admin: PhanCong ---
     def find_all_phancong(self, malop: str | None = None) -> list[dict]:
@@ -71,7 +73,7 @@ class RolePortalService:
         mamh = mamh.strip().upper()
         if not magv or not malop or not mamh:
             raise RolePortalServiceError(self.SQL_ERRORS[55002])
-        self._execute(self._repo.add_phancong, magv, malop, mamh)
+        self._execute(self._write, "PhanCong", "INSERT", [(malop, mamh)], self._repo.add_phancong, magv, malop, mamh)
 
     def update_phancong(self, old_magv: str, new_magv: str, malop: str, mamh: str) -> None:
         require_admin()
@@ -81,15 +83,15 @@ class RolePortalService:
         mamh = mamh.strip().upper()
         if not old_magv or not new_magv or not malop or not mamh:
             raise RolePortalServiceError(self.SQL_ERRORS[55002])
-        self._execute(self._repo.update_phancong, old_magv, new_magv, malop, mamh)
+        self._execute(self._write, "PhanCong", "UPDATE", [(malop, mamh)], self._repo.update_phancong, old_magv, new_magv, malop, mamh)
 
     def delete_phancong(self, magv: str, malop: str, mamh: str) -> None:
         require_admin()
+        magv, malop, mamh = magv.strip().upper(), malop.strip().upper(), mamh.strip().upper()
         self._execute(
+            self._write, "PhanCong", "DELETE", [(malop, mamh)],
             self._repo.delete_phancong,
-            magv.strip().upper(),
-            malop.strip().upper(),
-            mamh.strip().upper(),
+            magv, malop, mamh,
         )
 
     # --- Lecturer ---

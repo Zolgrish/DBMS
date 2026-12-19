@@ -1,12 +1,15 @@
 """Shared role-specific navigation and workspace."""
 
+from datetime import timezone
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
     QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from app.models.user import User
+from app.services import undo_service
 from app.ui.change_password import ChangePasswordDialog
 from app.ui.styles import DIALOG_STYLE, heading, muted, panel
 from app.utils import session
@@ -94,6 +97,16 @@ class DashboardWindow(QMainWindow):
         self.breadcrumb.setProperty("section", True)
         top_layout.addWidget(self.breadcrumb)
         top_layout.addStretch()
+        if user.role == "Admin":
+            self.undo_committed_button = QPushButton("Hoàn tác")
+            self.undo_committed_button.setObjectName("undoCommittedButton")
+            self.undo_committed_button.setEnabled(False)
+            self.undo_committed_button.clicked.connect(self._undo_latest)
+            top_layout.addWidget(self.undo_committed_button)
+            self.undo_history_button = QPushButton("Lịch sử (0)")
+            self.undo_history_button.setObjectName("undoHistoryButton")
+            self.undo_history_button.setCheckable(True)
+            top_layout.addWidget(self.undo_history_button)
         account_name = QLabel(user.full_name or user.username)
         account_name.setObjectName("accountName")
         account_name.setToolTip(f"SQL Login: {user.login_name}\nDatabase User: {user.username}")
@@ -102,6 +115,22 @@ class DashboardWindow(QMainWindow):
         role_label.setObjectName("roleBadge")
         top_layout.addWidget(role_label)
         content.addWidget(topbar)
+        if user.role == "Admin":
+            self._undo_entries = []
+            self._undo_history = QListWidget()
+            self._undo_history.setObjectName("undoHistoryList")
+            self._undo_history.setAccessibleName("Lịch sử hoàn tác, mới nhất trước")
+            self._undo_history.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+            self._undo_history.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self._undo_history.setTextElideMode(Qt.TextElideMode.ElideRight)
+            self._undo_history.hide()
+            self.undo_history_button.toggled.connect(self._undo_history.setVisible)
+            content.addWidget(self._undo_history)
+            self._undo_status = QLabel()
+            self._undo_status.setWordWrap(True)
+            self._undo_status.setTextFormat(Qt.TextFormat.PlainText)
+            self._undo_status.hide()
+            content.addWidget(self._undo_status)
 
         self.workspace = QStackedWidget()
         self.workspace.setObjectName("workspace")
@@ -118,6 +147,9 @@ class DashboardWindow(QMainWindow):
         root.addLayout(content, 1)
         self.setCentralWidget(container)
         self.setStyleSheet(DIALOG_STYLE)
+        if user.role == "Admin":
+            session.events.undo_changed.connect(self._refresh_undo_history)
+            self._refresh_undo_history()
 
         self.overview_layout.addWidget(heading("Tổng quan hệ thống" if user.role == "Admin" else title))
         self.overview_layout.addWidget(muted("Theo dõi dữ liệu và truy cập các nghiệp vụ quản lý."
@@ -135,6 +167,69 @@ class DashboardWindow(QMainWindow):
                 shortcuts.addWidget(btn)
             self.overview_layout.addWidget(frame)
             self.overview_layout.addStretch()
+
+    def _refresh_undo_history(self) -> None:
+        self._undo_entries = []
+        self._undo_history.clear()
+        self._undo_status.hide()
+        try:
+            self._undo_entries = undo_service.history()
+        except (undo_service.UndoError, PermissionError):
+            self._undo_history.addItem("Không thể tải lịch sử hoàn tác.")
+        else:
+            if not self._undo_entries:
+                self._undo_history.addItem("Chưa có thao tác nào trong phiên này.")
+            for index, entry in enumerate(self._undo_entries):
+                prefix = "Tiếp theo  ·  " if index == 0 else ""
+                local_time = entry.created_at.replace(tzinfo=timezone.utc).astimezone()
+                description = f"{local_time:%H:%M:%S}  ·  {prefix}{entry.description}"
+                self._undo_history.addItem(description)
+                self._undo_history.item(index).setToolTip(description)
+        visible_rows = min(5, self._undo_history.count())
+        self._undo_history.setFixedHeight(min(144, 12 + sum(self._undo_history.sizeHintForRow(i) for i in range(visible_rows))))
+        count = len(self._undo_entries)
+        self.undo_history_button.setText(f"Lịch sử ({count})")
+        self.undo_committed_button.setEnabled(bool(count))
+        self.undo_committed_button.setToolTip(self._undo_entries[0].description if count else "Không có thao tác đã lưu")
+
+    def _show_undo_status(self, message: str, error: bool = False) -> None:
+        self._undo_status.setStyleSheet(
+            "background: #FEF2F2; color: #991B1B; border: 1px solid #FECACA; padding: 9px;"
+            if error else "background: #EFF6FF; color: #1E40AF; border: 1px solid #BFDBFE; padding: 9px;"
+        )
+        self._undo_status.setText(message)
+        self._undo_status.show()
+
+    def _undo_latest(self) -> None:
+        if not self._undo_entries:
+            return
+        entry = self._undo_entries[0]
+        if QMessageBox.question(
+            self, "Hoàn tác thao tác đã lưu",
+            f"Hoàn tác: {entry.description}?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        if not self._can_leave():
+            return
+        try:
+            undone = undo_service.undo_latest(entry.id)
+        except undo_service.UndoError as error:
+            self._refresh_undo_history()
+            self._show_undo_status(str(error), error=True)
+            return
+        action = self._active_action
+        page = self.workspace.currentWidget()
+        self._overview_loaded = False
+        if hasattr(page, "refresh_after_undo"):
+            page.refresh_after_undo()
+        elif action:
+            self._return_home()
+            self._navigate(action)
+        else:
+            self._refresh_overview()
+        self._show_undo_status(f"Đã hoàn tác: {undone.description}.")
 
     def _select_navigation(self) -> None:
         button = self._action_buttons.get(self._active_action, self._overview_button)

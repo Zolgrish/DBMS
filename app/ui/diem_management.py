@@ -133,7 +133,7 @@ class DiemManagementDialog(WorkspacePage):
         buttons = QHBoxLayout()
         self.save_button = QPushButton("Ghi điểm")
         self.delete_button = QPushButton("Xóa điểm")
-        self.undo_button = QPushButton("Phục hồi")
+        self.undo_button = QPushButton("Hủy chỉnh sửa")
         self.phancong_button = QPushButton("Quản lý Phân công...")
         self.close_button = QPushButton("Đóng")
 
@@ -312,6 +312,23 @@ class DiemManagementDialog(WorkspacePage):
     def _reload_grid(self) -> None:
         if self._filters_match():
             self._load_grading_grid(self._active_malop, self._active_mamh, self._active_lan)
+
+    def refresh_after_undo(self) -> None:
+        malop, mamh, lan = self.lop_combo.currentData(), self.monhoc_combo.currentData(), self.lan_combo.currentData()
+        was_loaded = self._filters_match()
+        self._clear_grid()
+        self._load_lops()
+        lop_index = self.lop_combo.findData(malop)
+        if lop_index < 0:
+            return
+        self.lop_combo.setCurrentIndex(lop_index)
+        subject_index = self.monhoc_combo.findData(mamh)
+        if subject_index < 0:
+            return
+        self.monhoc_combo.setCurrentIndex(subject_index)
+        self.lan_combo.setCurrentIndex(self.lan_combo.findData(lan))
+        if was_loaded:
+            self._load_grading_grid(malop, mamh, lan)
 
     def _load_grading_grid(self, malop: str, mamh: str, lan: int) -> None:
         try:

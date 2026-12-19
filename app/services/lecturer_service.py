@@ -7,6 +7,7 @@ import pyodbc
 from app.models.lecturer import Lecturer
 from app.repositories.lecturer_repository import LecturerRepository
 from app.services.authorization import require_admin
+from app.services import undo_service
 from app.utils import session
 
 
@@ -29,6 +30,7 @@ class LecturerService:
 
     def __init__(self, lecturer_repository: LecturerRepository | None = None) -> None:
         self._lecturers = lecturer_repository or LecturerRepository()
+        self._write = undo_service.sql_writer(self._lecturers, LecturerRepository)
 
     def find_all_lecturers(self) -> list[Lecturer]:
         require_admin()
@@ -39,20 +41,20 @@ class LecturerService:
         magv = self._normalize_magv(magv)
         self._validate_magv(magv)
         ho, ten, phai = self._validate_fields(ho, ten, phai)
-        self._execute(self._lecturers.create, magv, ho, ten, phai)
+        self._execute(self._write, "Giangvien", "INSERT", [(magv,)], self._lecturers.create, magv, ho, ten, phai)
 
     def update_lecturer(self, magv: str, ho: str | None = None, ten: str | None = None, phai: bool = True) -> None:
         require_admin()
         magv = self._normalize_magv(magv)
         self._validate_magv(magv)
         ho, ten, phai = self._validate_fields(ho, ten, phai)
-        self._execute(self._lecturers.update, magv, ho, ten, phai)
+        self._execute(self._write, "Giangvien", "UPDATE", [(magv,)], self._lecturers.update, magv, ho, ten, phai)
 
     def delete_lecturer(self, magv: str) -> None:
         require_admin()
         magv = self._normalize_magv(magv)
         self._validate_magv(magv)
-        self._execute(self._lecturers.delete, magv)
+        self._execute(self._write, "Giangvien", "DELETE", [(magv,)], self._lecturers.delete, magv)
 
     @staticmethod
     def _normalize_magv(magv):

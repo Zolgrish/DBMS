@@ -9,6 +9,7 @@ from app.models.lop import Lop
 from app.models.monhoc import Monhoc
 from app.repositories.diem_repository import DiemRepository
 from app.services.authorization import require_admin
+from app.services import undo_service
 from app.utils import session
 
 
@@ -31,6 +32,7 @@ class DiemService:
 
     def __init__(self, diem_repository: DiemRepository | None = None) -> None:
         self._diems = diem_repository or DiemRepository()
+        self._write = undo_service.sql_writer(self._diems, DiemRepository)
 
     @staticmethod
     def _require_admin_or_lecturer() -> None:
@@ -71,7 +73,8 @@ class DiemService:
         if not parsed:
             raise DiemServiceError("Không có sinh viên nào để lưu điểm.")
 
-        self._execute(self._diems.save_grades, mamh, lan, parsed)
+        self._execute(self._write, "Diem", "SAVE", [(masv, mamh) for masv, _ in parsed],
+                      self._diems.save_grades, mamh, lan, parsed)
 
     def delete_grade(self, masv: str, mamh: str, lan: int) -> None:
         """Admin-only grade deletion; lecturers and students are blocked."""
@@ -80,7 +83,7 @@ class DiemService:
         mamh = mamh.strip().upper()
         if not masv or not mamh or lan not in (1, 2):
             raise DiemServiceError("Thông tin sinh viên, môn học hoặc lần thi không hợp lệ.")
-        self._execute(self._diems.delete_grade, masv, mamh, lan)
+        self._execute(self._write, "Diem", "DELETE", [(masv, mamh)], self._diems.delete_grade, masv, mamh, lan)
 
     @staticmethod
     def parse_grade(raw: str, masv: str = "") -> float | None:

@@ -83,7 +83,7 @@ class LopManagementDialog(WorkspacePage):
 
         action_row = QHBoxLayout()
         action_row.addStretch()
-        self.undo_button = QPushButton("Hủy")
+        self.undo_button = QPushButton("Hủy chỉnh sửa")
         self.undo_button.setObjectName("undoLopButton")
         self.undo_button.setProperty("variant", "danger_solid")
         self.undo_button.clicked.connect(self._undo)
@@ -209,6 +209,10 @@ class LopManagementDialog(WorkspacePage):
 
     def can_leave(self) -> bool:
         return not self._is_dirty() or confirm_discard(self)
+
+    def refresh_after_undo(self) -> None:
+        self._load_lops()
+        self._reset_to_add_mode()
 
     def _update_button_states(self) -> None:
         is_editing = self._editing_malop is not None
