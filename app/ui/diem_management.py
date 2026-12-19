@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from app.models.diem import DiemSinhvienRow
 from app.services.diem_service import DiemService, DiemServiceError
+from app.services.role_portal_service import RolePortalService
 from app.ui.styles import DIALOG_STYLE, WorkspacePage, heading, muted, panel, show_feedback
 from app.utils import session
 
@@ -29,14 +30,22 @@ class DiemManagementDialog(WorkspacePage):
     navigate_requested = Signal(str)
     HEADERS = ("Mã SV", "Họ và tên", "Điểm", "Trạng thái")
 
-    def __init__(self, diem_service: DiemService | None = None, parent=None) -> None:
+    def __init__(
+        self,
+        diem_service: DiemService | None = None,
+        portal_service: RolePortalService | None = None,
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self._service = diem_service or DiemService()
+        self._portal_service = portal_service or RolePortalService()
         self._rows: list[DiemSinhvienRow] = []
         self._active_malop: str | None = None
         self._active_mamh: str | None = None
         self._active_lan: int | None = None
         self._original_grades: list[str] = []
+        self._assignments_by_mamh: dict[str, list[tuple[str, str]]] = {}
+        self._assignment_lookup_ok = False
 
         self.setWindowTitle("Nhập điểm sinh viên")
         self.resize(820, 560)
@@ -95,6 +104,12 @@ class DiemManagementDialog(WorkspacePage):
             "Nhập điểm từ 0 đến 10; ô trống được lưu NULL theo quy ước hiện tại."
         )
         layout.addWidget(hint)
+
+        self.assignment_status_label = QLabel("")
+        self.assignment_status_label.setObjectName("diemAssignmentStatusLabel")
+        self.assignment_status_label.setWordWrap(True)
+        self.assignment_status_label.setVisible(False)
+        layout.addWidget(self.assignment_status_label)
 
         # Grading Grid
         table_panel = panel()
@@ -185,8 +200,47 @@ class DiemManagementDialog(WorkspacePage):
 
         self._on_lop_changed()
 
+    def _is_admin(self) -> bool:
+        return bool(session.current_user and session.current_user.get("role") == "Admin")
+
+    def _load_assignments_for_lop(self, malop: str | None) -> None:
+        self._assignments_by_mamh = {}
+        self._assignment_lookup_ok = False
+        if not malop or not self._is_admin():
+            return
+        try:
+            items = self._portal_service.find_all_phancong(str(malop).strip().upper())
+        except Exception:
+            return
+        for item in items:
+            mamh = str(item.get("mamh", "")).strip().upper()
+            magv = str(item.get("magv", "")).strip()
+            hoten = str(item.get("hoten_gv", "")).strip()
+            if mamh:
+                self._assignments_by_mamh.setdefault(mamh, []).append((magv, hoten))
+        self._assignment_lookup_ok = True
+
+    def _update_assignment_status_label(self) -> None:
+        if not self._is_admin() or not self._assignment_lookup_ok or self.monhoc_combo.currentData() is None:
+            self.assignment_status_label.setVisible(False)
+            self.assignment_status_label.setText("")
+            return
+        mamh = str(self.monhoc_combo.currentData()).strip().upper()
+        assigned = self._assignments_by_mamh.get(mamh, [])
+        if assigned:
+            gv_text = ", ".join(f"{name} ({magv})" if name else magv for magv, name in assigned)
+            self.assignment_status_label.setText(f"GV phụ trách: {gv_text}")
+            self.assignment_status_label.setStyleSheet("color: #0f766e; font-size: 12px; font-weight: 500;")
+        else:
+            self.assignment_status_label.setText(
+                "Lưu ý: Môn này chưa phân công giảng viên cho lớp (Admin vẫn có thể xem/nhập/xóa điểm)."
+            )
+            self.assignment_status_label.setStyleSheet("color: #b45309; font-size: 12px; font-weight: 500;")
+        self.assignment_status_label.setVisible(True)
+
     def _on_lop_changed(self) -> None:
         malop = self.lop_combo.currentData()
+        self._load_assignments_for_lop(malop)
         self.monhoc_combo.blockSignals(True)
         self.monhoc_combo.clear()
         if malop:
@@ -196,12 +250,21 @@ class DiemManagementDialog(WorkspacePage):
                 show_feedback(self, "critical", "Lỗi tải môn học", str(error))
                 monhocs = []
             for mh in monhocs:
-                self.monhoc_combo.addItem(f"{mh.mamh} - {mh.tenmh}", mh.mamh)
+                label = f"{mh.mamh} - {mh.tenmh}"
+                if self._is_admin() and self._assignment_lookup_ok:
+                    assigned = self._assignments_by_mamh.get(mh.mamh.strip().upper(), [])
+                    if assigned:
+                        gv_names = ", ".join(name or magv for magv, name in assigned)
+                        label = f"{label} (GV: {gv_names})"
+                    else:
+                        label = f"{label} (Chưa phân công GV)"
+                self.monhoc_combo.addItem(label, mh.mamh)
         self.monhoc_combo.blockSignals(False)
         self._filters_changed()
 
     def _filters_changed(self) -> None:
         self._update_start_button()
+        self._update_assignment_status_label()
         self._update_grid_state()
 
     def _update_start_button(self) -> None:
